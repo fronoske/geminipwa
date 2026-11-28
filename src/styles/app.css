@@ -5273,7 +5273,7 @@ font-size: 1.142em !important;
     position: relative;
     flex-shrink: 0;
 }
-.message-more > summary {
+.message-more > summary, .comfyui-image-menu > summary {
     display: grid;
     place-items: center;
     min-width: 28px;
@@ -5284,7 +5284,7 @@ font-size: 1.142em !important;
     list-style: none;
     cursor: pointer;
 }
-.message-more > summary::-webkit-details-marker {
+.message-more > summary::-webkit-details-marker, .comfyui-image-menu > summary::-webkit-details-marker {
     display: none;
 }
 .message-more-panel {
@@ -5405,6 +5405,37 @@ font-size: 1.142em !important;
 .message.message-content-collapsed-fully .comfyui-published,
 .message.editing .comfyui-published {
     display: none;
+}
+.comfyui-published-image {
+    display: grid;
+    gap: 0.25rem;
+    justify-self: start;
+    min-width: min(100%, 10rem);
+    max-width: 100%;
+}
+.comfyui-image-menu {
+    position: relative;
+    justify-self: end;
+}
+.comfyui-image-menu > summary {
+    min-width: 44px;
+    min-height: 44px;
+}
+.comfyui-image-menu .message-more-panel {
+    white-space: nowrap;
+}
+#comfyui-image-undo:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.25rem 0.75rem;
+    background: var(--bg-secondary);
+    border-top: 1px solid var(--border-tertiary);
+}
+#comfyui-image-undo > span {
+    flex: 1;
 }
 .comfyui-zoomable {
     display: block;

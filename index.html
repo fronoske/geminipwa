@@ -5294,7 +5294,7 @@ font-size: 1.142em !important;
     position: relative;
     flex-shrink: 0;
 }
-.message-more > summary {
+.message-more > summary, .comfyui-image-menu > summary {
     display: grid;
     place-items: center;
     min-width: 28px;
@@ -5305,7 +5305,7 @@ font-size: 1.142em !important;
     list-style: none;
     cursor: pointer;
 }
-.message-more > summary::-webkit-details-marker {
+.message-more > summary::-webkit-details-marker, .comfyui-image-menu > summary::-webkit-details-marker {
     display: none;
 }
 .message-more-panel {
@@ -5426,6 +5426,37 @@ font-size: 1.142em !important;
 .message.message-content-collapsed-fully .comfyui-published,
 .message.editing .comfyui-published {
     display: none;
+}
+.comfyui-published-image {
+    display: grid;
+    gap: 0.25rem;
+    justify-self: start;
+    min-width: min(100%, 10rem);
+    max-width: 100%;
+}
+.comfyui-image-menu {
+    position: relative;
+    justify-self: end;
+}
+.comfyui-image-menu > summary {
+    min-width: 44px;
+    min-height: 44px;
+}
+.comfyui-image-menu .message-more-panel {
+    white-space: nowrap;
+}
+#comfyui-image-undo:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.25rem 0.75rem;
+    background: var(--bg-secondary);
+    border-top: 1px solid var(--border-tertiary);
+}
+#comfyui-image-undo > span {
+    flex: 1;
 }
 .comfyui-zoomable {
     display: block;
@@ -5658,6 +5689,11 @@ font-size: 1.142em !important;
                 <button id="string-replacement-previous-btn" type="button" class="hidden">前へ</button>
                 <button id="string-replacement-next-btn" type="button" class="hidden">次へ</button>
                 <button id="string-replacement-stop-btn" type="button">Cancel</button>
+            </div>
+            <div id="comfyui-image-undo" aria-label="生成画像の削除" hidden>
+                <span role="status">チャットから画像を削除しました。</span>
+                <button id="comfyui-image-restore" type="button">元に戻す</button>
+                <button id="comfyui-image-undo-close" type="button" aria-label="画像削除の通知を閉じる">×</button>
             </div>
             <footer class="chat-input-area">
                 <button id="paste-to-input-btn" title="入力欄に貼り付け" class="footer-action-button">貼</button>
@@ -9780,83 +9816,81 @@ const dbUtils = {
         });
     },
     async saveChat(optionalTitle = null, allowEmptyChat = false) {
-        await this.openDB();
-        if (!state.currentMessages?.length && !state.currentComfyImages?.length && !allowEmptyChat) {
-            return Promise.resolve(state.currentChatId);
+        const messages = state.currentMessages;
+        const chatId = state.currentChatId;
+        const images = state.currentComfyImages;
+        if (!messages?.length && !images?.length && !allowEmptyChat) {
+            return chatId;
         }
+        const chatMetadata = {
+            lorebookId: lorebookUtils.normalizeStoredLorebookId(state.currentLorebookId),
+            ...(state.settings.persistMessageCollapseState && {
+                collapsedStates: Object.fromEntries(state.messageCollapsedStates),
+            }),
+        };
+        const messagesToSave = messages.map(msg => ({
+            role: msg.role, content: msg.content, timestamp: msg.timestamp,
+            thoughtSummary: msg.thoughtSummary || null,
+            deepSeekThoughtSummary: msg.deepSeekThoughtSummary || null,
+            xaiThoughtSummary: msg.xaiThoughtSummary || null,
+            generatedByApiProvider: msg.generatedByApiProvider || null,
+            generatedByModel: msg.generatedByModel || null,
+            contextWindowTokens: Number(msg.contextWindowTokens) || null,
+            finishReason: msg.finishReason, finishMessage: msg.finishMessage,
+            safetyRatings: msg.safetyRatings, promptFeedback: msg.promptFeedback, error: msg.error,
+            isCascaded: msg.isCascaded, isSelected: msg.isSelected, siblingGroupId: msg.siblingGroupId,
+            groundingMetadata: msg.groundingMetadata, attachments: msg.attachments,
+            usageMetadata: msg.usageMetadata,
+            lorebookContext: msg.lorebookContext,
+            initialPrompt: msg.initialPrompt,
+            ...(msg.comfyImages?.length && { comfyImages: msg.comfyImages }),
+            thoughtSummaryOpen: msg.thoughtSummaryOpen
+        }));
+        const firstUserMessage = messagesToSave.find(message => message.role === 'user');
+        await this.openDB();
         return new Promise((resolve, reject) => {
             try {
                 const store = this._getStore(CHATS_STORE, 'readwrite');
                 const now = Date.now();
-                const messagesToSave = state.currentMessages.map(msg => ({
-                    role: msg.role, content: msg.content, timestamp: msg.timestamp,
-                    thoughtSummary: msg.thoughtSummary || null,
-                    deepSeekThoughtSummary: msg.deepSeekThoughtSummary || null,
-                    xaiThoughtSummary: msg.xaiThoughtSummary || null,
-                    generatedByApiProvider: msg.generatedByApiProvider || null,
-                    generatedByModel: msg.generatedByModel || null,
-                    contextWindowTokens: Number(msg.contextWindowTokens) || null,
-                    finishReason: msg.finishReason, finishMessage: msg.finishMessage,
-                    safetyRatings: msg.safetyRatings, promptFeedback: msg.promptFeedback, error: msg.error,
-                    isCascaded: msg.isCascaded, isSelected: msg.isSelected, siblingGroupId: msg.siblingGroupId,
-                    groundingMetadata: msg.groundingMetadata, attachments: msg.attachments,
-                    usageMetadata: msg.usageMetadata,
-                    lorebookContext: msg.lorebookContext,
-                    initialPrompt: msg.initialPrompt,
-                    ...(msg.comfyImages?.length && { comfyImages: msg.comfyImages }),
-                    thoughtSummaryOpen: msg.thoughtSummaryOpen
-                }));
+                store.transaction.onabort = () => reject(store.transaction.error || new Error('チャットの保存が中断されました。'));
                 const executeSave = (chatIdToUse, existingData) => {
                     let title = optionalTitle;
                     if (title === null) {
                         if (existingData && existingData.title)
                             title = existingData.title;
                         else {
-                            const firstUserMessage = state.currentMessages.find(m => m.role === 'user');
                             title = firstUserMessage?.content?.substring(0, 50) || "無題のチャット";
                         }
                     }
                     const chatData = {
                         messages: messagesToSave,
-                        ...(state.currentComfyImages?.length && { comfyImages: state.currentComfyImages }),
+                        ...(images?.length && { comfyImages: images }),
                         updatedAt: now,
                         createdAt: existingData ? existingData.createdAt : now,
                         title: title,
-                        lorebookId: lorebookUtils.normalizeStoredLorebookId(state.currentLorebookId),
+                        ...chatMetadata,
                     };
-                    if (state.settings.persistMessageCollapseState) {
-                        chatData.collapsedStates = Object.fromEntries(state.messageCollapsedStates);
-                    }
                     if (chatIdToUse) {
                         chatData.id = chatIdToUse;
                     }
                     const putRequest = store.put(chatData);
-                    putRequest.onsuccess = (event) => {
-                        const savedId = event.target.result;
-                        if (!state.currentChatId && savedId) {
+                    store.transaction.oncomplete = () => {
+                        const savedId = putRequest.result;
+                        if (state.currentMessages === messages && state.currentChatId === chatId) {
                             state.currentChatId = savedId;
-                        }
-                        if ((state.currentChatId || savedId) === (chatIdToUse || savedId)) {
                             uiUtils.updateChatTitle(chatData.title);
                         }
-                        resolve(state.currentChatId || savedId);
+                        resolve(savedId);
                     };
                     putRequest.onerror = (e) => reject(`チャット保存putエラー: ${e.target.error}`);
                 };
-                if (state.currentChatId) {
-                    const getRequest = store.get(state.currentChatId);
+                if (chatId) {
+                    const getRequest = store.get(chatId);
                     getRequest.onsuccess = (e) => {
                         const existing = e.target.result;
-                        if (!existing) {
-                            state.currentChatId = null;
-                            executeSave(null, null);
-                        }
-                        else {
-                            executeSave(state.currentChatId, existing);
-                        }
+                        executeSave(existing ? chatId : null, existing);
                     };
                     getRequest.onerror = () => {
-                        state.currentChatId = null;
                         executeSave(null, null);
                     };
                 }
@@ -19918,7 +19952,7 @@ Object.assign(appLogic, {
                     return;
                 }
             }
-            if (target.closest('.interactive-title-content, .code-copy-button, a[href="#"], .thought-summary-details summary, .attachment-actions button, .add-more-attachments-btn, .comfyui-zoomable')) {
+            if (target.closest('.interactive-title-content, .code-copy-button, a[href="#"], .thought-summary-details summary, .attachment-actions button, .add-more-attachments-btn, .comfyui-zoomable, .comfyui-image-menu')) {
                 return;
             }
             if (clickedMessage) {
@@ -24285,6 +24319,8 @@ const comfyUi = (() => {
     let running = null;
     let activeReview = null;
     let testingConnection = false;
+    let savingPublished = false;
+    let imageUndo = null;
     function settings() {
         return normalizeComfyUiSettings(state.settings.comfyUi);
     }
@@ -24391,6 +24427,44 @@ const comfyUi = (() => {
         });
         return zoom;
     }
+    function buildPublishedImage(image, label, target) {
+        const card = document.createElement('div');
+        card.className = 'comfyui-published-image';
+        const menu = document.createElement('details');
+        menu.className = 'comfyui-image-menu';
+        menu.name = 'comfyui-image-actions';
+        const summary = document.createElement('summary');
+        summary.textContent = '⋯';
+        summary.setAttribute('aria-label', `${label}の操作`);
+        const panel = document.createElement('div');
+        panel.className = 'message-more-panel';
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'この画像を削除';
+        remove.addEventListener('click', async () => {
+            remove.disabled = true;
+            try {
+                await removePublishedImage(image.id, target);
+            }
+            catch (error) {
+                void uiUtils.showCustomAlert(errorMessage(error));
+            }
+            finally {
+                remove.disabled = false;
+            }
+        });
+        menu.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || !menu.open)
+                return;
+            event.stopPropagation();
+            menu.open = false;
+            summary.focus();
+        });
+        panel.append(remove);
+        menu.append(summary, panel);
+        card.append(buildImage(image.dataUrl, label), menu);
+        return card;
+    }
     function findTarget(result) {
         if (!result.target || !(galleries.get(chatKey()) ?? []).includes(result))
             return;
@@ -24410,7 +24484,7 @@ const comfyUi = (() => {
         const section = document.createElement('div');
         section.className = 'comfyui-published';
         for (const image of images)
-            section.append(buildImage(image.dataUrl, 'この回答の画像'));
+            section.append(buildPublishedImage(image, 'この回答の画像', data));
         message.querySelector('.message-content')?.after(section);
     }
     function refreshPublished(target) {
@@ -24420,7 +24494,11 @@ const comfyUi = (() => {
             renderPublished(message, target);
     }
     function render() {
-        const results = galleries.get(chatKey()) ?? [];
+        const key = chatKey();
+        if (imageUndo && (imageUndo.chat !== key
+            || (imageUndo.target && !state.currentMessages.includes(imageUndo.target))))
+            setImageUndo(null);
+        const results = galleries.get(key) ?? [];
         const reopen = get('comfyui-review-button');
         if (reopen)
             reopen.hidden = !results.length;
@@ -24429,7 +24507,7 @@ const comfyUi = (() => {
             return;
         const published = normalizeComfySavedImages(state.currentComfyImages);
         gallery.hidden = !published.length;
-        gallery.replaceChildren(...published.map(image => buildImage(image.dataUrl, 'このシーンの画像')));
+        gallery.replaceChildren(...published.map(image => buildPublishedImage(image, 'このシーンの画像')));
     }
     function renderReviewControls(result) {
         const busy = result.controller !== null;
@@ -24599,54 +24677,96 @@ const comfyUi = (() => {
             reader.readAsDataURL(blob);
         });
     }
-    async function savePublished(result, dataUrl) {
+    function setImageUndo(value) {
+        imageUndo = value;
+        const notice = get('comfyui-image-undo');
+        if (notice)
+            notice.hidden = !value;
+    }
+    function publishedImages(target) {
+        return normalizeComfySavedImages(target ? target.comfyImages : state.currentComfyImages);
+    }
+    async function updatePublishedImages(target, updated, createdChatId) {
+        if (savingPublished)
+            throw new Error('画像の保存が終わってから操作してください。');
         if (state.isSending || state.editingMessageIndex !== null || state.pendingMessageEditSave) {
             throw new Error('チャットの送信や編集が完了してから操作してください。');
         }
-        const target = findTarget(result);
-        if (result.target && !target) {
-            if (dataUrl)
-                throw new Error('元の回答が見つかりませんでした。');
-            return;
-        }
+        const messages = state.currentMessages;
+        if (target && !messages.includes(target))
+            throw new Error('元の回答が見つかりませんでした。');
         const previous = target ? target.comfyImages : state.currentComfyImages;
         const chatId = state.currentChatId;
-        const updated = normalizeComfySavedImages(previous).filter(image => image.id !== result.id);
-        if (dataUrl)
-            updated.push({ id: result.id, dataUrl });
+        const removeEmptyChat = !target && chatId != null && createdChatId === chatId && !messages.length && !updated.length;
+        savingPublished = true;
         if (target)
             target.comfyImages = updated;
         else
             state.currentComfyImages = updated;
+        let savedId;
         try {
-            const removeEmptyChat = !dataUrl && !target && chatId != null && result.createdChatId === chatId
-                && !state.currentMessages.length && !updated.length;
             if (removeEmptyChat) {
                 await dbUtils.deleteChat(chatId);
                 const reviews = galleries.get(chatId);
                 galleries.delete(chatId);
                 if (reviews)
-                    galleries.set(state.currentMessages, reviews);
-                state.currentChatId = null;
-                uiUtils.updateChatTitle();
+                    galleries.set(messages, reviews);
+                if (state.currentMessages === messages) {
+                    state.currentChatId = null;
+                    uiUtils.updateChatTitle();
+                }
             }
             else {
-                const savedId = await dbUtils.saveChat(null, true);
-                if (chatId == null && typeof savedId === 'number')
-                    result.createdChatId = savedId;
+                savedId = await dbUtils.saveChat(null, true);
             }
-            result.published = dataUrl;
+        }
+        catch (error) {
+            if (target)
+                target.comfyImages = previous;
+            else if (state.currentMessages === messages)
+                state.currentComfyImages = previous ?? [];
+            throw error;
+        }
+        finally {
+            savingPublished = false;
+        }
+        if (state.currentMessages === messages) {
             if (target)
                 refreshPublished(target);
             else
                 render();
         }
-        catch (error) {
-            if (target)
-                target.comfyImages = previous;
-            else
-                state.currentComfyImages = previous ?? [];
-            throw error;
+        return savedId;
+    }
+    async function removePublishedImage(id, target) {
+        const messages = state.currentMessages;
+        const images = publishedImages(target);
+        const index = images.findIndex(image => image.id === id);
+        if (index === -1)
+            return;
+        const [image] = images.splice(index, 1);
+        await updatePublishedImages(target, images);
+        if (state.currentMessages !== messages)
+            return;
+        setImageUndo({ chat: chatKey(), target, image, index });
+        get('comfyui-image-restore')?.focus({ preventScroll: true });
+    }
+    async function restorePublishedImage() {
+        const undo = imageUndo;
+        if (!undo || undo.chat !== chatKey())
+            return;
+        const { target, image, index } = undo;
+        const images = publishedImages(target);
+        if (!images.some(saved => saved.id === image.id)) {
+            images.splice(index, 0, image);
+            await updatePublishedImages(target, images);
+        }
+        if (imageUndo === undo)
+            setImageUndo(null);
+    }
+    function clearImageUndo(result, target) {
+        if (imageUndo?.chat === chatKey() && imageUndo.target === target && imageUndo.image.id === result.id) {
+            setImageUndo(null);
         }
     }
     async function publishImage(result, attempt) {
@@ -24656,11 +24776,23 @@ const comfyUi = (() => {
         result.saving = true;
         renderReviewControls(result);
         try {
-            await savePublished(result, await toDataUrl(image.blob));
+            const dataUrl = await toDataUrl(image.blob);
+            const target = findTarget(result);
+            if (!(galleries.get(chatKey()) ?? []).includes(result) || (result.target && !target)) {
+                throw new Error('画像の反映先が見つかりませんでした。');
+            }
+            const messages = state.currentMessages;
+            const chatId = state.currentChatId;
+            const images = publishedImages(target).filter(saved => saved.id !== result.id);
+            const savedId = await updatePublishedImages(target, [...images, { id: result.id, dataUrl }]);
+            if (chatId == null && typeof savedId === 'number')
+                result.createdChatId = savedId;
+            if (state.currentMessages !== messages)
+                return;
+            clearImageUndo(result, target);
             closeReview();
             reviewStatus(result, attempt, '代表画像をチャットに表示しました。');
             uiUtils.showScreen('chat');
-            const target = result.target ? findTarget(result) : undefined;
             const published = target
                 ? document.querySelector(`.message[data-index="${state.currentMessages.indexOf(target)}"] .comfyui-published`)
                 : get('comfyui-gallery');
@@ -24680,24 +24812,38 @@ const comfyUi = (() => {
             return;
         result.saving = true;
         renderReviewControls(result);
+        const messages = state.currentMessages;
+        const originalKey = chatKey();
         try {
-            if (result.published)
-                await savePublished(result);
+            if (savingPublished)
+                throw new Error('画像の保存が終わってから操作してください。');
+            const target = findTarget(result);
+            if (!result.target || target) {
+                const images = publishedImages(target);
+                const remaining = images.filter(image => image.id !== result.id);
+                if (remaining.length !== images.length)
+                    await updatePublishedImages(target, remaining, result.createdChatId);
+                if (state.currentMessages === messages)
+                    clearImageUndo(result, target);
+            }
             result.discarded = true;
             result.controller?.abort();
             for (const attempt of result.attempts) {
                 attempt.images.forEach(image => URL.revokeObjectURL(image.url));
             }
             result.attempts = [];
-            get('comfyui-review-attempts')?.replaceChildren();
-            const key = chatKey();
+            const key = galleries.has(originalKey) ? originalKey : messages;
             const remaining = (galleries.get(key) ?? []).filter(item => item !== result);
             if (remaining.length)
                 galleries.set(key, remaining);
             else
                 galleries.delete(key);
-            closeReview();
-            render();
+            if (activeReview === result) {
+                get('comfyui-review-attempts')?.replaceChildren();
+                closeReview();
+            }
+            if (state.currentMessages === messages)
+                render();
         }
         catch (error) {
             result.notice = errorMessage(error);
@@ -24945,6 +25091,25 @@ const comfyUi = (() => {
         const dialog = get('comfyui-review-dialog');
         const viewer = get('comfyui-image-viewer');
         const expanded = get('comfyui-image-viewer-image');
+        get('comfyui-image-undo-close')?.addEventListener('click', () => setImageUndo(null));
+        const restore = get('comfyui-image-restore');
+        restore?.addEventListener('click', async () => {
+            restore.disabled = true;
+            try {
+                await restorePublishedImage();
+            }
+            catch (error) {
+                void uiUtils.showCustomAlert(errorMessage(error));
+            }
+            finally {
+                restore.disabled = false;
+            }
+        });
+        document.addEventListener('click', event => {
+            const menu = document.querySelector('.comfyui-image-menu[open]');
+            if (menu && !menu.contains(event.target))
+                menu.open = false;
+        });
         get('comfyui-review-close')?.addEventListener('click', closeReview);
         dialog?.addEventListener('cancel', event => {
             if (activeReview?.saving)

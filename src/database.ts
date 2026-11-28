@@ -322,88 +322,85 @@ const dbUtils = {
             },
 
             async saveChat(optionalTitle = null, allowEmptyChat = false) {
-                await this.openDB();
-                if (!state.currentMessages?.length && !state.currentComfyImages?.length && !allowEmptyChat) {
-                    return Promise.resolve(state.currentChatId);
+                const messages = state.currentMessages;
+                const chatId = state.currentChatId;
+                const images = state.currentComfyImages;
+                if (!messages?.length && !images?.length && !allowEmptyChat) {
+                    return chatId;
                 }
+                const chatMetadata = {
+                    lorebookId: lorebookUtils.normalizeStoredLorebookId(state.currentLorebookId),
+                    ...(state.settings.persistMessageCollapseState && {
+                        collapsedStates: Object.fromEntries(state.messageCollapsedStates),
+                    }),
+                };
+                const messagesToSave = messages.map(msg => ({
+                    role: msg.role, content: msg.content, timestamp: msg.timestamp,
+                    thoughtSummary: msg.thoughtSummary || null,
+                    deepSeekThoughtSummary: msg.deepSeekThoughtSummary || null,
+                    xaiThoughtSummary: msg.xaiThoughtSummary || null,
+                    generatedByApiProvider: msg.generatedByApiProvider || null,
+                    generatedByModel: msg.generatedByModel || null,
+                    contextWindowTokens: Number(msg.contextWindowTokens) || null,
+                    finishReason: msg.finishReason, finishMessage: msg.finishMessage,
+                    safetyRatings: msg.safetyRatings, promptFeedback: msg.promptFeedback, error: msg.error,
+                    isCascaded: msg.isCascaded, isSelected: msg.isSelected, siblingGroupId: msg.siblingGroupId,
+                    groundingMetadata: msg.groundingMetadata, attachments: msg.attachments,
+                    usageMetadata: msg.usageMetadata,
+                    lorebookContext: msg.lorebookContext,
+                    initialPrompt: msg.initialPrompt,
+                    ...(msg.comfyImages?.length && { comfyImages: msg.comfyImages }),
+                    thoughtSummaryOpen: msg.thoughtSummaryOpen
+                }));
+                const firstUserMessage = messagesToSave.find(message => message.role === 'user');
+                await this.openDB();
                 return new Promise((resolve, reject) => {
                     try {
                         const store = this._getStore(CHATS_STORE, 'readwrite');
                         const now = Date.now();
-
-                        const messagesToSave = state.currentMessages.map(msg => ({
-                            role: msg.role, content: msg.content, timestamp: msg.timestamp,
-                            thoughtSummary: msg.thoughtSummary || null,
-                            deepSeekThoughtSummary: msg.deepSeekThoughtSummary || null,
-                            xaiThoughtSummary: msg.xaiThoughtSummary || null,
-                            generatedByApiProvider: msg.generatedByApiProvider || null,
-                            generatedByModel: msg.generatedByModel || null,
-                            contextWindowTokens: Number(msg.contextWindowTokens) || null,
-                            finishReason: msg.finishReason, finishMessage: msg.finishMessage,
-                            safetyRatings: msg.safetyRatings, promptFeedback: msg.promptFeedback, error: msg.error,
-                            isCascaded: msg.isCascaded, isSelected: msg.isSelected, siblingGroupId: msg.siblingGroupId,
-                            groundingMetadata: msg.groundingMetadata, attachments: msg.attachments,
-                            usageMetadata: msg.usageMetadata,
-                            lorebookContext: msg.lorebookContext,
-                            initialPrompt: msg.initialPrompt,
-                            ...(msg.comfyImages?.length && { comfyImages: msg.comfyImages }),
-                            thoughtSummaryOpen: msg.thoughtSummaryOpen
-                        }));
+                        store.transaction.onabort = () => reject(store.transaction.error || new Error('チャットの保存が中断されました。'));
 
                         const executeSave = (chatIdToUse, existingData) => {
                             let title = optionalTitle;
                             if (title === null) {
                                 if (existingData && existingData.title) title = existingData.title;
                                 else {
-                                    const firstUserMessage = state.currentMessages.find(m => m.role === 'user');
                                     title = firstUserMessage?.content?.substring(0, 50) || "無題のチャット";
                                 }
                             }
 
                             const chatData = {
                                 messages: messagesToSave,
-                                ...(state.currentComfyImages?.length && { comfyImages: state.currentComfyImages }),
+                                ...(images?.length && { comfyImages: images }),
                                 updatedAt: now,
                                 createdAt: existingData ? existingData.createdAt : now,
                                 title: title,
-                                lorebookId: lorebookUtils.normalizeStoredLorebookId(state.currentLorebookId),
+                                ...chatMetadata,
                             };
-
-                            if (state.settings.persistMessageCollapseState) {
-                                chatData.collapsedStates = Object.fromEntries(state.messageCollapsedStates);
-                            }
 
                             if (chatIdToUse) {
                                 chatData.id = chatIdToUse;
                             }
 
                             const putRequest = store.put(chatData);
-                            putRequest.onsuccess = (event) => {
-                                const savedId = event.target.result;
-                                if (!state.currentChatId && savedId) {
+                            store.transaction.oncomplete = () => {
+                                const savedId = putRequest.result;
+                                if (state.currentMessages === messages && state.currentChatId === chatId) {
                                     state.currentChatId = savedId;
-                                }
-                                if ((state.currentChatId || savedId) === (chatIdToUse || savedId)) {
                                     uiUtils.updateChatTitle(chatData.title);
                                 }
-                                resolve(state.currentChatId || savedId);
+                                resolve(savedId);
                             };
                             putRequest.onerror = (e) => reject(`チャット保存putエラー: ${e.target.error}`);
                         };
 
-                        if (state.currentChatId) {
-                            const getRequest = store.get(state.currentChatId);
+                        if (chatId) {
+                            const getRequest = store.get(chatId);
                             getRequest.onsuccess = (e) => {
                                 const existing = e.target.result;
-                                if (!existing) {
-                                    state.currentChatId = null;
-                                    executeSave(null, null);
-                                } else {
-                                    executeSave(state.currentChatId, existing);
-                                }
+                                executeSave(existing ? chatId : null, existing);
                             };
                             getRequest.onerror = () => {
-                                state.currentChatId = null;
                                 executeSave(null, null);
                             };
                         } else {

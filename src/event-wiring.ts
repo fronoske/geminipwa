@@ -580,7 +580,7 @@ Object.assign(appLogic, {
                         }
                     }
 
-                    if (target.closest('.interactive-title-content, .code-copy-button, a[href="#"], .thought-summary-details summary, .attachment-actions button, .add-more-attachments-btn, .comfyui-zoomable')) {
+                    if (target.closest('.interactive-title-content, .code-copy-button, a[href="#"], .thought-summary-details summary, .attachment-actions button, .add-more-attachments-btn, .comfyui-zoomable, .comfyui-image-menu')) {
                         return;
                     }
 
