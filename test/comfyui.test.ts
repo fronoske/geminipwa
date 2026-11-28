@@ -79,6 +79,24 @@ describe('ComfyUI workflow integration', () => {
     expect(vm.runInContext('normalizeComfyUiSettings({ useStorySummary: false }).useStorySummary', context)).toBe(false);
   });
 
+  it('avoids a mixed progress socket in Android app mode while preserving other transports', () => {
+    const context = runtime();
+    Object.assign(context, {
+      location: { href: 'https://example.com/geminipwa/', protocol: 'https:' },
+      navigator: { userAgent: 'Chrome Android' },
+      matchMedia: (query: string) => ({ matches: query.includes('display-mode: standalone') }),
+    });
+    expect(vm.runInContext("comfyProgressSocketUrl('http://192.168.1.66:8188')", context)).toBeUndefined();
+    expect(vm.runInContext("comfyProgressSocketUrl('https://comfy.example.com').href", context))
+      .toBe('wss://comfy.example.com/ws');
+    context.matchMedia = () => ({ matches: false });
+    expect(vm.runInContext("comfyProgressSocketUrl('http://192.168.1.66:8188').href", context))
+      .toBe('ws://192.168.1.66:8188/ws');
+    context.location = { href: 'http://localhost:5173/', protocol: 'http:' };
+    expect(vm.runInContext("comfyProgressSocketUrl('/__comfyui').href", context))
+      .toBe('ws://localhost:5173/__comfyui/ws');
+  });
+
   it('keeps the last response from each retry group even when an older response is selected', () => {
     const context = runtime();
     expect(vm.runInContext(`comfyStoryParts([

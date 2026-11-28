@@ -133,6 +133,16 @@ function buildComfyPrompt(settings: ComfyUiSettings, scene = { positive: '', neg
     return { graph, sampler, outputIds: ['9'] };
 }
 
+function comfyProgressSocketUrl(base: string): URL | undefined {
+    const url = new URL(base + '/ws', location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    // An allowed mixed WebSocket can change the security UI of an installed Android PWA.
+    const installedAndroid = /Android/i.test(navigator.userAgent)
+        && matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches;
+    if (location.protocol === 'https:' && url.protocol === 'ws:' && installedAndroid) return;
+    return url;
+}
+
 class ComfyUiClient {
     constructor(private base: string, private signal: AbortSignal) {}
 
@@ -177,11 +187,12 @@ class ComfyUiClient {
         let receivedExecution = false;
         if (onStatus) {
             try {
-                const url = new URL(this.base + '/ws', location.href);
-                url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-                url.searchParams.set('clientId', clientId);
-                socket = new WebSocket(url);
-                socket.addEventListener('message', event => {
+                const url = comfyProgressSocketUrl(this.base);
+                if (url) {
+                    url.searchParams.set('clientId', clientId);
+                    socket = new WebSocket(url);
+                }
+                socket?.addEventListener('message', event => {
                     if (typeof event.data !== 'string') return;
                     let message;
                     try { message = JSON.parse(event.data); } catch { return; }
