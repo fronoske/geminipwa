@@ -431,6 +431,7 @@ Object.assign(appLogic, {
             },
            async saveSettings(showNotice = true) {
                 const newSettings = { ...state.settings };
+                if (typeof comfyUi !== 'undefined') newSettings.comfyUi = comfyUi.readFields();
 
                 const getParamValue = (paramId, isInteger = false, min, max) => {
                     const checkbox = document.querySelector(`.param-default-checkbox[data-target-id="${paramId}"]`);
@@ -716,6 +717,7 @@ newSettings.headerTapScrollToTop = elements.headerTapScrollToTopToggle.checked;
                     await Promise.all(promises);
 
                     state.settings = newSettings;
+                    if (typeof comfyUi !== 'undefined') comfyUi.applyFeatureVisibility();
                     inputPresetUtils.renderPopup();
 
                     if (showNotice && !state.settings.disableSaveSettingsConfirmation) {

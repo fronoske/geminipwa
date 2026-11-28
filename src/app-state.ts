@@ -9,6 +9,7 @@
             currentMessages: [],
             pendingMessageEditSave: null,
             settings: {
+                comfyUi: {} as Partial<ComfyUiSettings>,
                 apiKey: '',
                 modelName: DEFAULT_MODEL,
                 additionalModels: '',

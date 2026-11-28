@@ -644,7 +644,11 @@ const getCurrentMermaidTheme = () => {
                 requestAnimationFrame(() => {
                     const mainContent = elements.chatScreen.querySelector('.main-content');
                     if (mainContent) {
-                        mainContent.scrollTop = mainContent.scrollHeight;
+                        const gallery = mainContent.querySelector('#comfyui-gallery:not([hidden])');
+                        mainContent.scrollTop = gallery
+                            ? mainContent.scrollTop + elements.messageContainer.getBoundingClientRect().bottom
+                                - mainContent.getBoundingClientRect().bottom
+                            : mainContent.scrollHeight;
                     }
                 });
             },

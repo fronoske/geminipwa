@@ -221,6 +221,7 @@ document.body.classList.remove('dark-mode', 'light-mode-forced', 'pastel-pink-mo
             },
 
             applySettingsToUI() {
+                if (typeof comfyUi !== 'undefined') comfyUi.applySettings();
                 this.toggleApiSettingsVisibility(state.settings.apiProvider);
                 elements.apiProviderSelect.value = state.settings.apiProvider;
                 elements.commonSystemPromptDefaultTextarea.value = state.settings.commonSystemPrompt || '';
@@ -575,6 +576,7 @@ elements.footerTapScrollToBottomToggle.checked = state.settings.footerTapScrollT
                         'settings-group-input-presets',
                         'settings-group-lorebooks',
                         'settings-group-initial-prompts',
+                        'settings-group-comfyui',
                     ].includes(topLevelDetails.id);
                     topLevelDetails.querySelectorAll('details').forEach(nestedDetails => {
                         nestedDetails.open = false;

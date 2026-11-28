@@ -42,6 +42,7 @@
                                 id="header-menu-initial-prompt-name">使用しない</span></button>
                         <button id="header-menu-clear-btn" type="button" role="menuitem" class="danger-menu-item">全削除（先頭を除く）</button>
                         <button id="header-menu-copy-btn" type="button" role="menuitem">全コピー</button>
+                        <button id="comfyui-scene-button" type="button" role="menuitem" hidden>シーンを指定して画像化</button>
                         <button id="header-menu-string-replacement-btn" type="button" role="menuitem">検索・置換</button>
                         <button id="attach-file-btn" type="button" role="menuitem">ファイル添付<span
                                 class="attachment-badge" aria-hidden="true"></span></button>
@@ -86,6 +87,7 @@
             <main class="main-content">
                 <div id="message-container" class="message-container">
                 </div>
+                <section id="comfyui-gallery" aria-label="ComfyUI の生成画像" hidden></section>
             </main>
             <div id="loading-indicator" class="loading-indicator hidden" aria-live="polite">応答中</div>
             <div id="message-navigation-controls" class="message-navigation-controls" aria-hidden="true">
@@ -2130,6 +2132,35 @@
                     <p class="lorebook-management-note">初回ユーザープロンプトは編集・コピー・削除・並べ替え・個別JSON出力ができます。</p>
                     <div id="initial-prompt-management-list" class="lorebook-management-list"></div>
                     <p id="no-initial-prompts-message" class="lorebook-management-note">保存されている初回ユーザープロンプトはありません。</p>
+                </details>
+
+                <details class="settings-group" id="settings-group-comfyui">
+                    <summary>ComfyUI 連携</summary>
+                    <div class="comfyui-settings">
+                        <label><input data-comfyui="enabled" type="checkbox"> ComfyUI 連携を有効にする</label>
+                        <div class="comfyui-grid">
+                            <label>サーバーのアドレス <input data-comfyui="host" type="text" autocomplete="off"></label>
+                            <label>ポート番号 <input data-comfyui="port" type="number" min="1" max="65535"></label>
+                            <label><input data-comfyui="https" type="checkbox"> HTTPS を使用</label>
+                            <label id="comfyui-proxy-option" hidden><input data-comfyui="devProxy" type="checkbox"> ローカル開発プロキシを使う</label>
+                            <label>モデル名 <input data-comfyui="model" type="text"></label>
+                            <label>サンプラー <input data-comfyui="sampler" type="text"></label>
+                            <label>ステップ数 <input data-comfyui="steps" type="number" min="1"></label>
+                            <label>CFG <input data-comfyui="cfg" type="number" min="0" step="any"></label>
+                            <label>幅 <input data-comfyui="width" type="number" min="1"></label>
+                            <label>高さ <input data-comfyui="height" type="number" min="1"></label>
+                            <label>バッチサイズ <input data-comfyui="batchSize" type="number" min="1"></label>
+                            <label>バッチカウント <input data-comfyui="batchCount" type="number" min="1"></label>
+                        </div>
+                        <label>参照画像（任意、ComfyUI の input 内のファイル名） <input data-comfyui="referenceImage" type="text" placeholder="例: character.png"></label>
+                        <label>Positive Prompt <textarea data-comfyui="positive" rows="2"></textarea></label>
+                        <label>Negative Prompt <textarea data-comfyui="negative" rows="2"></textarea></label>
+                        <div class="comfyui-controls">
+                            <button id="comfyui-test-connection" type="button">接続を確認</button>
+                            <button id="comfyui-generate-manual" type="button">この設定で画像を生成</button>
+                        </div>
+                        <output id="comfyui-settings-status" aria-live="polite"></output>
+                    </div>
                 </details>
 
                 <div style="display: flex; justify-content: center; flex-wrap: nowrap; gap: 10px; margin: 14px 0 18px;">

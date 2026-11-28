@@ -248,6 +248,7 @@ _setupParamSlider(paramId, defaultValue, storageKey) {
             });
 
                     this.setupEventListeners();
+                    if (typeof comfyUi !== 'undefined') comfyUi.initialize();
                     this.updateZoomState();
                     uiUtils.adjustTextareaHeight();
                     uiUtils.setSendingState(false);

@@ -5228,3 +5228,60 @@ font-size: 1.142em !important;
           padding-inline: 7px;
         }
       }
+
+#settings-group-comfyui > summary {
+    color: var(--text-link);
+    font-weight: bold;
+    cursor: pointer;
+}
+.comfyui-settings, .comfyui-grid {
+    display: grid;
+    gap: 0.65rem;
+    margin-top: 0.65rem;
+}
+.comfyui-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.comfyui-settings label > :is(input:not([type="checkbox"]), textarea) {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+}
+.comfyui-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+#comfyui-gallery {
+    margin: 0.75rem;
+}
+.comfyui-result {
+    margin: 0.75rem 0;
+    padding: 0.75rem;
+    border: 1px solid var(--border-tertiary);
+    border-radius: 0.6rem;
+    overflow-wrap: anywhere;
+}
+.comfyui-result img {
+    display: block;
+    max-width: min(100%, 44rem);
+    max-height: 75vh;
+    height: auto;
+    object-fit: contain;
+}
+.comfyui-candidates {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: 0.75rem;
+    margin-top: 0.6rem;
+}
+.comfyui-candidates img {
+    max-width: 100%;
+    max-height: 16rem;
+}
+.comfyui-result a, .comfyui-result button {
+    margin: 0.35rem 0.35rem 0.35rem 0;
+}
+#comfyui-scene-button[hidden], .js-comfyui-answer[hidden] {
+    display: none;
+}

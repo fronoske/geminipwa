@@ -85,6 +85,7 @@ renderChatMessages(maintainScroll = false) {
                 }
 
                 elements.messageContainer.appendChild(fragment);
+                if (typeof comfyUi !== 'undefined') comfyUi.render();
 
 
                 if (maintainScroll && oldScrollTop !== null) {
@@ -402,6 +403,15 @@ appendMessage(role, content, index, isStreamingPlaceholder = false, cascadeInfo 
                         retryButton.title = 'このメッセージから再生成';
                         retryButton.classList.add('js-retry-btn');
                         actionsDiv.appendChild(retryButton);
+                    }
+
+                    if (role === 'model' && !isStreamingPlaceholder && content && typeof comfyUi !== 'undefined') {
+                        const imageButton = document.createElement('button');
+                        imageButton.type = 'button';
+                        imageButton.className = 'js-comfyui-answer';
+                        imageButton.hidden = !comfyUi.isEnabled();
+                        imageButton.textContent = 'この回答を画像化';
+                        actionsDiv.appendChild(imageButton);
                     }
 
                     const hasTokenDetails = role === 'model' && messageData?.usageMetadata

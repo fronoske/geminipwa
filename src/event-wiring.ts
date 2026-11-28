@@ -560,6 +560,9 @@ Object.assign(appLogic, {
                             if (userIndexForRetry !== -1) appLogic.retryFromMessage(userIndexForRetry);
                             return;
                         }
+                        if (button.classList.contains('js-comfyui-answer')) {
+                            comfyUi.generateFromAnswer(index); return;
+                        }
                         if (button.classList.contains('js-response-details-btn')) {
                             uiUtils.showResponseDetails(index);
                             return;

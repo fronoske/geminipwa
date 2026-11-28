@@ -52,14 +52,14 @@
                 }
             },
 
-            async callGeminiApi(apiKey, model, messagesForApi, generationConfig, systemInstruction, useStreaming, usePseudo, enableGrounding) {
+            async callGeminiApi(apiKey, model, messagesForApi, generationConfig, systemInstruction, useStreaming, usePseudo, enableGrounding, requestSignal = null) {
                 if (!apiKey) {
                     throw new Error("APIキーが設定されていません。");
                 }
                 let baseUrl = GEMINI_API_BASE_URL;
 
-                state.abortController = new AbortController();
-                const { signal } = state.abortController;
+                if (!requestSignal) state.abortController = new AbortController();
+                const signal = requestSignal || state.abortController.signal;
 
                 let endpointMethod = useStreaming
                     ? (usePseudo ? 'generateContent?alt=sse&' : 'streamGenerateContent?alt=sse&')
@@ -281,7 +281,7 @@
                     }
                 }
             },
-async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemInstruction, useStreaming, provider = 'deepseek') {
+async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemInstruction, useStreaming, provider = 'deepseek', requestSignal = null) {
                 let baseUrl;
                 if (provider === 'llmaggregator') {
                     const activeBackend = multiBackendUtils.getActiveBackend();
@@ -296,8 +296,8 @@ async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemIns
     if (!apiKey) {
                     throw new Error(`${provider.toUpperCase()} APIキーが設定されていません。`);
                 }
-                state.abortController = new AbortController();
-                const { signal } = state.abortController;
+                if (!requestSignal) state.abortController = new AbortController();
+                const signal = requestSignal || state.abortController.signal;
 
                 const endpoint = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
 
@@ -462,12 +462,12 @@ async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemIns
                     }
                 }
             },
-            async callClaudeApi(apiKey, model, messagesForApi, generationConfig, systemInstruction, useStreaming) {
+            async callClaudeApi(apiKey, model, messagesForApi, generationConfig, systemInstruction, useStreaming, requestSignal = null) {
                 if (!apiKey) {
                     throw new Error("Claude APIキーが設定されていません。");
                 }
-                state.abortController = new AbortController();
-                const { signal } = state.abortController;
+                if (!requestSignal) state.abortController = new AbortController();
+                const signal = requestSignal || state.abortController.signal;
 
                 const baseUrl = CLAUDE_API_BASE_URL;
 
@@ -710,7 +710,7 @@ async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemIns
 
                 return body;
             },
-            async callOpenAICompatibleApi(apiKey, model, provider, messagesForApi, generationConfig, systemInstruction, useStreaming, enableVision) {
+            async callOpenAICompatibleApi(apiKey, model, provider, messagesForApi, generationConfig, systemInstruction, useStreaming, enableVision, requestSignal = null) {
                 let baseUrl;
 
                 if (provider === 'openai') {
@@ -730,8 +730,8 @@ async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemIns
                     throw new Error(`${provider} のAPIキーが設定されていません。`);
                 }
 
-                state.abortController = new AbortController();
-                const { signal } = state.abortController;
+                if (!requestSignal) state.abortController = new AbortController();
+                const signal = requestSignal || state.abortController.signal;
 
                 const headers = {
                     "Content-Type": "application/json",
@@ -870,12 +870,12 @@ async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemIns
                     }
                 }
             },
-            async callXaiApi(apiKey, model, messagesForApi, generationConfig, systemInstruction, useStreaming, enableVision) {
+            async callXaiApi(apiKey, model, messagesForApi, generationConfig, systemInstruction, useStreaming, enableVision, requestSignal = null) {
                 if (!apiKey) {
                     throw new Error("xAI APIキーが設定されていません。");
                 }
-                state.abortController = new AbortController();
-                const { signal } = state.abortController;
+                if (!requestSignal) state.abortController = new AbortController();
+                const signal = requestSignal || state.abortController.signal;
 
                 const headers = {
                     "Content-Type": "application/json",
@@ -1014,7 +1014,7 @@ async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemIns
             },
 
             async requestCurrentProviderText(systemPrompt, userPrompt, options = {}) {
-                const { provider, apiKey, model } = this.getCurrentProviderRequestContext();
+                const { provider, apiKey, model } = options.requestContext ?? this.getCurrentProviderRequestContext();
                 if (!apiKey) throw new Error(`${provider} APIキーが設定されていません。`);
                 if (!model) throw new Error(`${provider} のモデルが選択されていません。`);
 
@@ -1026,7 +1026,12 @@ async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemIns
                     }
                 }
 
-                const messages = [{ role: 'user', parts: [{ text: userPrompt }] }];
+                const imageParts = options.imageParts ?? [];
+                const hasImages = imageParts.length > 0;
+                if (hasImages && ['deepseek', 'llmaggregator'].includes(provider)) {
+                    throw new Error('選択中のプロバイダーでは画像を入力できません。');
+                }
+                const messages = [{ role: 'user', parts: [{ text: userPrompt }, ...imageParts] }];
                 const generationConfig = {
                     temperature: options.temperature ?? 0.1,
                     maxOutputTokens: options.maxOutputTokens ?? 16384,
@@ -1039,15 +1044,15 @@ async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemIns
                 try {
                     let response;
                     if (provider === 'gemini') {
-                        response = await this.callGeminiApi(apiKey, model, messages, generationConfig, systemInstruction, false, false, false);
+                        response = await this.callGeminiApi(apiKey, model, messages, generationConfig, systemInstruction, false, false, false, options.signal);
                     } else if (provider === 'deepseek' || provider === 'llmaggregator') {
-                        response = await this.callDeepSeekApi(apiKey, model, messages, generationConfig, systemInstruction, false, provider);
+                        response = await this.callDeepSeekApi(apiKey, model, messages, generationConfig, systemInstruction, false, provider, options.signal);
                     } else if (provider === 'claude') {
-                        response = await this.callClaudeApi(apiKey, model, messages, generationConfig, systemInstruction, false);
+                        response = await this.callClaudeApi(apiKey, model, messages, generationConfig, systemInstruction, false, options.signal);
                     } else if (provider === 'openai' || provider === 'openrouter') {
-                        response = await this.callOpenAICompatibleApi(apiKey, model, provider, messages, generationConfig, systemInstruction, false, false);
+                        response = await this.callOpenAICompatibleApi(apiKey, model, provider, messages, generationConfig, systemInstruction, false, hasImages, options.signal);
                     } else if (provider === 'xai') {
-                        response = await this.callXaiApi(apiKey, model, messages, generationConfig, systemInstruction, false, false);
+                        response = await this.callXaiApi(apiKey, model, messages, generationConfig, systemInstruction, false, hasImages, options.signal);
                     } else {
                         throw new Error('対応していないAPIプロバイダーです。');
                     }
@@ -1057,7 +1062,7 @@ async callDeepSeekApi(apiKey, model, messagesForApi, generationConfig, systemIns
                     if (!text) throw new Error(`${provider} から解析結果が返されませんでした。`);
                     return { text, provider, model, ...metadata };
                 } finally {
-                    state.abortController = null;
+                    if (!options.signal) state.abortController = null;
                 }
             },
         };

@@ -3,6 +3,7 @@
   "application": [
     "app-config",
     "dom-elements",
+    "comfyui-client",
     "app-state",
     "aggregator-security",
     "layout-runtime",
@@ -35,6 +36,7 @@
     "data-management",
     "message-actions",
     "string-replacement",
+    "comfyui",
     "main"
   ]
 }

@@ -1,6 +1,6 @@
 // sw.js
 
-const CACHE_NAME = 'gemini-pwa-cache-v6'; // キャッシュ名を変更すると強制的に更新がかかる場合がある
+const CACHE_NAME = 'gemini-pwa-cache-v10'; // キャッシュ名を変更すると強制的に更新がかかる場合がある
 const urlsToCache = [
   './', // ルートパス (index.html を指すことが多い)
   './index.html',
@@ -31,6 +31,7 @@ self.addEventListener('install', (event) => {
 
 // フェッチイベントの処理
 self.addEventListener('fetch', (event) => {
+  if (event.request.cache === 'no-store') return;
   const requestUrl = new URL(event.request.url);
 
   // APIリクエスト (Google APIへのPOST) はキャッシュ戦略から除外し、常にネットワークへ
