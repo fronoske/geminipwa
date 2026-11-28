@@ -5353,6 +5353,13 @@ font-size: 1.142em !important;
     margin: 0.5rem 0;
     align-items: center;
 }
+.comfyui-review-stop {
+    background-color: #595959;
+    color: #fff;
+}
+.comfyui-review-stop:hover:not(:disabled) {
+    background-color: #454545;
+}
 #comfyui-review-discard {
     background-color: #b42318;
     color: #fff;
