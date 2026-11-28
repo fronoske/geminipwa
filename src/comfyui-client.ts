@@ -60,6 +60,52 @@ function normalizeComfyUiSettings(value: unknown): ComfyUiSettings {
     return config;
 }
 
+type ComfyScenePrompt = { positive: string; negative: string; description?: string };
+type ComfyPromptResponse = { text: string; finishReason?: string | null };
+
+function parseComfyScenePrompt(text: string): ComfyScenePrompt {
+    const content = text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
+    const parsed: unknown = JSON.parse(content);
+    if (!comfyObject(parsed) || typeof parsed.positive !== 'string' || !parsed.positive.trim()) {
+        throw new SyntaxError('Positive Prompt のない応答です。');
+    }
+    return {
+        positive: parsed.positive,
+        negative: typeof parsed.negative === 'string' ? parsed.negative : '',
+        description: typeof parsed.description === 'string' ? parsed.description : undefined,
+    };
+}
+
+async function requestComfyScenePrompt(
+    instruction: string,
+    ask: (instruction: string) => Promise<ComfyPromptResponse>,
+    onRetry: () => void,
+): Promise<ComfyScenePrompt> {
+    async function readPrompt(system: string) {
+        const response = await ask(system);
+        const finishReason = response.finishReason?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '';
+        if (['max_tokens', 'max_token', 'max_output_tokens', 'length', 'token_limit'].includes(finishReason)) {
+            throw new SyntaxError('LLM の出力が途中で終了しました。');
+        }
+        return parseComfyScenePrompt(response.text);
+    }
+
+    try {
+        return await readPrompt(instruction);
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+    }
+
+    onRetry();
+    try {
+        return await readPrompt(instruction
+            + ' 前回は JSON を読み取れませんでした。必要な描写を優先して表現を短くまとめ、すべての値を閉じた JSON オブジェクトを1個だけ返してください。description は1文で、説明文や Markdown は不要です。');
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        throw new Error('LLM から画像用プロンプトを読み取れませんでした。指示を短くするか、別の LLM を選んで再試行してください。');
+    }
+}
+
 function appendComfyScenePrompt(base: string, scene: string): string {
     const additions = scene.trim();
     if (!additions) return base;
@@ -171,8 +217,18 @@ class ComfyUiClient {
         return response;
     }
 
+    private async requestJson(path: string, body?: unknown) {
+        const response = await this.request(path, body);
+        try {
+            return await response.json();
+        } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+            throw new Error('ComfyUI の応答を JSON として読み取れませんでした。');
+        }
+    }
+
     async checkConnection() {
-        const data = await (await this.request('/system_stats')).json();
+        const data = await this.requestJson('/system_stats');
         if (!comfyObject(data?.system)) throw new Error('ComfyUI の応答を確認できませんでした。');
     }
 
@@ -218,7 +274,7 @@ class ComfyUiClient {
             }
         }
         try {
-            const queued = await (await this.request('/prompt', { prompt: graph, client_id: clientId })).json();
+            const queued = await this.requestJson('/prompt', { prompt: graph, client_id: clientId });
             if (typeof queued?.prompt_id !== 'string' || !queued.prompt_id) {
                 throw new Error('ComfyUI がジョブ ID を返しませんでした。');
             }
@@ -234,7 +290,7 @@ class ComfyUiClient {
         const jobSignal = AbortSignal.any([this.signal, AbortSignal.timeout(20 * 60_000)]);
         const historyPath = `/history/${encodeURIComponent(id)}`;
         while (!jobSignal.aborted) {
-            const history = await (await this.request(historyPath)).json();
+            const history = await this.requestJson(historyPath);
             const job = history[id];
             if (job?.status?.status_str === 'error') {
                 const details = job.status.messages?.find((entry: unknown[]) => entry[0] === 'execution_error')?.[1];

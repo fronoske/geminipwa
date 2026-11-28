@@ -64,6 +64,36 @@ describe('ComfyUI workflow integration', () => {
     expect(explicitlyDisabled).toMatchObject({ enabled: false, referenceImage: '' });
   });
 
+  it.each(['stop', 'MAX_TOKENS'])('requests a complete prompt again after a cut-off response (%s)', async finishReason => {
+    const context = runtime();
+    const system = '画像用プロンプトを返す';
+    const onRetry = vi.fn();
+    const ask = vi.fn()
+      .mockResolvedValueOnce({ text: '{"positive":"a cut off line', finishReason })
+      .mockResolvedValueOnce({ text: '```json\n{"positive":"rainy station","negative":"crowds","description":"At dusk"}\n```' });
+    const request = vm.runInContext('requestComfyScenePrompt', context);
+    await expect(request(system, ask, onRetry)).resolves.toEqual({
+      positive: 'rainy station', negative: 'crowds', description: 'At dusk',
+    });
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask.mock.calls[1][0]).toContain('すべての値を閉じた JSON');
+  });
+
+  it('reports two malformed replies without retrying unrelated failures', async () => {
+    const context = runtime();
+    const request = vm.runInContext('requestComfyScenePrompt', context);
+    const invalid = vi.fn().mockResolvedValue({ text: '{"positive":"cut-off' });
+    const onRetry = vi.fn();
+    await expect(request('prompt', invalid, onRetry)).rejects.toThrow('画像用プロンプトを読み取れませんでした');
+    expect(invalid).toHaveBeenCalledTimes(2);
+
+    const cancelled = vi.fn().mockRejectedValue(new Error('cancelled'));
+    await expect(request('prompt', cancelled, onRetry)).rejects.toThrow('cancelled');
+    expect(cancelled).toHaveBeenCalledOnce();
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
   it('accepts only embedded raster images for restored chat illustrations', () => {
     const context = runtime();
     expect(vm.runInContext(`normalizeComfySavedImages([
