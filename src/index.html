@@ -2377,16 +2377,8 @@
                 <label id="comfyui-review-source-label" for="comfyui-review-source">対象の回答</label>
                 <textarea id="comfyui-review-source" readonly rows="4"></textarea>
             </section>
-            <section>
-                <p id="comfyui-review-status" role="status"></p>
-                <progress id="comfyui-review-progress" aria-label="画像生成の進捗" hidden></progress>
-                <button type="button" id="comfyui-review-stop" hidden>待機を中止</button>
-            </section>
-            <section id="comfyui-review-images" hidden></section>
-            <section id="comfyui-review-prompt" hidden>
-                <h3>Positive Prompt</h3>
-                <pre id="comfyui-review-positive"></pre>
-            </section>
+            <p id="comfyui-review-notice" role="status" hidden></p>
+            <div id="comfyui-review-attempts"></div>
             <section>
                 <form id="comfyui-review-feedback-form">
                     <label for="comfyui-review-feedback">補足・修正する指示</label>
@@ -2396,6 +2388,26 @@
             </section>
         </div>
     </dialog>
+    <template id="comfyui-review-attempt-template">
+        <section class="comfyui-review-attempt">
+            <div class="comfyui-review-submitted">
+                <label>補足・修正する指示
+                    <textarea class="comfyui-review-instruction" rows="3" readonly></textarea>
+                </label>
+                <button type="button" disabled>画像を生成</button>
+            </div>
+            <div class="comfyui-attempt-progress" tabindex="-1">
+                <p class="comfyui-review-status" role="status"></p>
+                <progress class="comfyui-review-progress" aria-label="画像生成の進捗" hidden></progress>
+                <button type="button" class="comfyui-review-stop" hidden>待機を中止</button>
+            </div>
+            <div class="comfyui-review-prompt" hidden>
+                <h3>Positive Prompt</h3>
+                <pre class="comfyui-review-positive"></pre>
+            </div>
+            <div class="comfyui-review-images" hidden></div>
+        </section>
+    </template>
     <dialog id="comfyui-image-viewer" aria-label="画像を最大化">
         <button type="button" id="comfyui-image-viewer-close" aria-label="最大化を閉じる">×</button>
         <img id="comfyui-image-viewer-image" alt="最大化した生成画像">

@@ -8,6 +8,17 @@ type ComfyTarget = {
     siblingGroupId?: string;
     comfyImages?: ComfySavedImage[];
 };
+type ComfyAttempt = {
+    instruction: string;
+    status: string;
+    progress?: [number, number];
+    positive?: string;
+    negative?: string;
+    sceneDetails: string;
+    images: ComfyCandidate[];
+    selected: number;
+    open: boolean;
+};
 type ComfyResult = {
     id: string;
     target?: ComfyTarget;
@@ -17,16 +28,10 @@ type ComfyResult = {
     storySetting: string;
     config: ComfyUiSettings;
     summary: string;
-    status: string;
-    progress?: [number, number];
-    positive?: string;
-    negative?: string;
-    sceneDetails: string;
+    notice: string;
     feedback: string;
-    images: ComfyCandidate[];
-    selected: number;
+    attempts: ComfyAttempt[];
     controller: AbortController | null;
-    open: boolean;
     saving: boolean;
     discarded: boolean;
     published?: string;
@@ -38,6 +43,7 @@ const comfyUi = (() => {
     const fields = () => Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-comfyui]'));
     const isDev = () => Boolean(document.querySelector('script[src="/@vite/client"]'));
     const galleries = new Map<number | object, ComfyResult[]>();
+    const attemptViews = new WeakMap<ComfyAttempt, HTMLElement>();
     let running: ComfyResult | null = null;
     let activeReview: ComfyResult | null = null;
     let testingConnection = false;
@@ -187,58 +193,87 @@ const comfyUi = (() => {
         gallery.replaceChildren(...published.map(image => buildImage(image.dataUrl, 'このシーンの画像')));
     }
 
-    function reviewStatus(result: ComfyResult, status: string, progress?: [number, number]) {
-        result.status = status;
-        result.progress = progress;
-        if (activeReview === result) renderReview();
-    }
-
-    function renderReview(refreshImages = false) {
-        const result = activeReview;
-        if (!result) return;
+    function renderReviewControls(result: ComfyResult) {
         const busy = result.controller !== null;
-        const status = get('comfyui-review-status');
-        if (status && status.textContent !== result.status) status.textContent = result.status;
-        const progress = get<HTMLProgressElement>('comfyui-review-progress');
-        if (progress) {
-            progress.hidden = !result.progress;
-            if (result.progress) {
-                progress.max = result.progress[1];
-                progress.value = result.progress[0];
-            }
-        }
-        const stop = get('comfyui-review-stop');
-        if (stop) stop.hidden = !busy;
         const close = get<HTMLButtonElement>('comfyui-review-close');
         if (close) close.disabled = result.saving;
         const discard = get<HTMLButtonElement>('comfyui-review-discard');
         if (discard) discard.disabled = result.saving;
+        const form = get('comfyui-review-feedback-form');
+        if (form?.parentElement) form.parentElement.hidden = busy;
         const generate = get<HTMLButtonElement>('comfyui-review-generate');
         if (generate) generate.disabled = busy || result.saving;
-        const promptSection = get('comfyui-review-prompt');
-        const positive = get('comfyui-review-positive');
-        if (promptSection) promptSection.hidden = result.positive === undefined;
-        if (positive) positive.textContent = result.positive ?? '';
-        if (refreshImages) renderReviewImages(result);
-        const publish = get<HTMLButtonElement>('comfyui-review-publish');
-        if (publish) publish.disabled = busy || result.saving;
+        const notice = get('comfyui-review-notice');
+        if (notice) {
+            notice.textContent = result.notice;
+            notice.hidden = !result.notice;
+        }
+        for (const attempt of result.attempts) {
+            const publish = attemptViews.get(attempt)?.querySelector<HTMLButtonElement>('.comfyui-review-publish');
+            if (publish) publish.disabled = busy || result.saving;
+        }
     }
 
-    function renderReviewImages(result: ComfyResult) {
-        const container = get('comfyui-review-images');
-        if (!container) return;
+    function getAttemptView(result: ComfyResult, attempt: ComfyAttempt): HTMLElement {
+        const existing = attemptViews.get(attempt);
+        if (existing) return existing;
+        const template = get<HTMLTemplateElement>('comfyui-review-attempt-template')!;
+        const view = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+        const instruction = view.querySelector<HTMLTextAreaElement>('.comfyui-review-instruction');
+        if (instruction) instruction.value = attempt.instruction;
+        view.querySelector('.comfyui-review-stop')?.addEventListener('click', () => {
+            if (result.attempts.at(-1) === attempt) result.controller?.abort();
+        });
+        attemptViews.set(attempt, view);
+        renderAttempt(result, attempt, true);
+        return view;
+    }
+
+    function renderAttempt(result: ComfyResult, attempt: ComfyAttempt, refreshImages = false) {
+        const view = attemptViews.get(attempt);
+        if (!view) return;
+        const status = view.querySelector<HTMLElement>('.comfyui-review-status');
+        if (status && status.textContent !== attempt.status) status.textContent = attempt.status;
+        const progress = view.querySelector<HTMLProgressElement>('.comfyui-review-progress');
+        if (progress) {
+            progress.hidden = !attempt.progress;
+            if (attempt.progress) {
+                progress.max = attempt.progress[1];
+                progress.value = attempt.progress[0];
+            }
+        }
+        const stop = view.querySelector<HTMLButtonElement>('.comfyui-review-stop');
+        if (stop) stop.hidden = !result.controller || result.attempts.at(-1) !== attempt;
+        const prompt = view.querySelector<HTMLElement>('.comfyui-review-prompt');
+        const positive = view.querySelector<HTMLElement>('.comfyui-review-positive');
+        if (prompt) prompt.hidden = attempt.positive === undefined;
+        if (positive && positive.textContent !== (attempt.positive ?? '')) positive.textContent = attempt.positive ?? '';
+        if (refreshImages) {
+            const container = view.querySelector<HTMLElement>('.comfyui-review-images');
+            if (container) renderReviewImages(result, attempt, container);
+        }
+    }
+
+    function reviewStatus(result: ComfyResult, attempt: ComfyAttempt, status: string, progress?: [number, number]) {
+        attempt.status = status;
+        attempt.progress = progress;
+        if (activeReview === result) renderAttempt(result, attempt);
+    }
+
+    function renderReviewImages(result: ComfyResult, attempt: ComfyAttempt, container: HTMLElement) {
         container.replaceChildren();
-        const primary = result.images[result.selected];
+        const primary = attempt.images[attempt.selected];
         container.hidden = !primary;
         if (!primary) return;
 
         const heading = document.createElement('h3');
         heading.textContent = '代表画像';
         const publish = document.createElement('button');
-        publish.id = 'comfyui-review-publish';
+        publish.className = 'comfyui-review-publish';
         publish.type = 'button';
+        publish.disabled = Boolean(result.controller) || result.saving;
         publish.textContent = 'これをチャット画面に表示する';
-        publish.addEventListener('click', () => { void publishImage(result); });
+        publish.addEventListener('click', () => { void publishImage(result, attempt); });
         const download = document.createElement('a');
         download.href = primary.url;
         download.download = primary.filename;
@@ -246,26 +281,26 @@ const comfyUi = (() => {
         const actions = document.createElement('div');
         actions.className = 'comfyui-controls';
         actions.append(publish, download);
-        container.append(heading, buildImage(primary.url, `候補 ${result.selected + 1}`), actions);
-        if (result.images.length < 2) return;
+        container.append(heading, buildImage(primary.url, `候補 ${attempt.selected + 1}`), actions);
+        if (attempt.images.length < 2) return;
 
         const details = document.createElement('details');
-        details.open = result.open;
-        details.addEventListener('toggle', () => { result.open = details.open; });
+        details.open = attempt.open;
+        details.addEventListener('toggle', () => { attempt.open = details.open; });
         const summary = document.createElement('summary');
-        summary.textContent = `ほかの候補（${result.images.length - 1} 枚）`;
+        summary.textContent = `ほかの候補（${attempt.images.length - 1} 枚）`;
         const candidates = document.createElement('div');
         candidates.className = 'comfyui-candidates';
-        result.images.forEach((candidate, index) => {
-            if (index === result.selected) return;
+        attempt.images.forEach((candidate, index) => {
+            if (index === attempt.selected) return;
             const item = document.createElement('div');
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = `候補 ${index + 1} を代表画像にする`;
             button.addEventListener('click', () => {
-                result.selected = index;
-                renderReview(true);
-                get('comfyui-review-publish')?.focus({ preventScroll: true });
+                attempt.selected = index;
+                renderReviewImages(result, attempt, container);
+                container.querySelector<HTMLElement>('.comfyui-review-publish')?.focus({ preventScroll: true });
             });
             item.append(buildImage(candidate.url, `候補 ${index + 1}`), button);
             candidates.append(item);
@@ -289,7 +324,9 @@ const comfyUi = (() => {
         }
         const feedback = get<HTMLTextAreaElement>('comfyui-review-feedback');
         if (feedback) feedback.value = result.feedback;
-        renderReview(true);
+        get('comfyui-review-attempts')?.replaceChildren(...result.attempts.map(attempt => getAttemptView(result, attempt)));
+        result.attempts.forEach(attempt => renderAttempt(result, attempt, true));
+        renderReviewControls(result);
         if (!dialog.open) {
             dialog.showModal();
             const body = get('comfyui-review-body');
@@ -350,15 +387,15 @@ const comfyUi = (() => {
         }
     }
 
-    async function publishImage(result: ComfyResult) {
-        const image = result.images[result.selected];
+    async function publishImage(result: ComfyResult, attempt: ComfyAttempt) {
+        const image = attempt.images[attempt.selected];
         if (!image || result.controller || result.saving) return;
         result.saving = true;
-        renderReview();
+        renderReviewControls(result);
         try {
             await savePublished(result, await toDataUrl(image.blob));
             closeReview();
-            reviewStatus(result, '代表画像をチャットに表示しました。');
+            reviewStatus(result, attempt, '代表画像をチャットに表示しました。');
             uiUtils.showScreen('chat');
             const target = result.target ? findTarget(result) : undefined;
             const published = target
@@ -366,23 +403,26 @@ const comfyUi = (() => {
                 : get('comfyui-gallery');
             published?.scrollIntoView({ block: 'nearest' });
         } catch (error) {
-            reviewStatus(result, errorMessage(error));
+            reviewStatus(result, attempt, errorMessage(error));
         } finally {
             result.saving = false;
-            if (activeReview === result) renderReview();
+            if (activeReview === result) renderReviewControls(result);
         }
     }
 
     async function discard(result: ComfyResult) {
         if (result.saving) return;
         result.saving = true;
-        renderReview();
+        renderReviewControls(result);
         try {
             if (result.published) await savePublished(result);
             result.discarded = true;
             result.controller?.abort();
-            result.images.forEach(image => URL.revokeObjectURL(image.url));
-            result.images = [];
+            for (const attempt of result.attempts) {
+                attempt.images.forEach(image => URL.revokeObjectURL(image.url));
+            }
+            result.attempts = [];
+            get('comfyui-review-attempts')?.replaceChildren();
             const key = chatKey();
             const remaining = (galleries.get(key) ?? []).filter(item => item !== result);
             if (remaining.length) galleries.set(key, remaining);
@@ -390,10 +430,10 @@ const comfyUi = (() => {
             closeReview();
             render();
         } catch (error) {
-            reviewStatus(result, errorMessage(error));
+            result.notice = errorMessage(error);
         } finally {
             result.saving = false;
-            if (activeReview === result) renderReview();
+            if (activeReview === result) renderReviewControls(result);
         }
     }
 
@@ -429,8 +469,7 @@ const comfyUi = (() => {
         const result: ComfyResult = {
             id: crypto.randomUUID(), target, source, config, characters, storySetting: lorebook?.storyCore ?? '',
             history: mode === 'scene' && config.useStorySummary ? comfyStoryParts(state.currentMessages) : [],
-            summary: '', status: '', sceneDetails: '', feedback: '', images: [], selected: 0,
-            controller: null, open: false, saving: false, discarded: false,
+            summary: '', notice: '', feedback: '', attempts: [], controller: null, saving: false, discarded: false,
         };
         galleries.set(key, [...results, result]);
         render();
@@ -442,15 +481,34 @@ const comfyUi = (() => {
         const controller = new AbortController();
         const { config, source, characters, storySetting } = result;
         const images: ComfyCandidate[] = [];
-        const previousPositive = result.positive;
-        const previousNegative = result.negative;
+        const attemptsNewestFirst = [...result.attempts].reverse();
+        const previous = attemptsNewestFirst.find(item => item.images.length > 0)
+            ?? attemptsNewestFirst.find(item => item.positive !== undefined);
+        const previousPositive = previous?.positive;
+        const previousNegative = previous?.negative;
         const reusePrompt = previousPositive !== undefined && !feedback;
         const needsAnalysis = Boolean(feedback || (source && !reusePrompt));
         const revisePrompt = Boolean(feedback && previousPositive !== undefined);
-        const context = needsAnalysis || result.sceneDetails ? apiUtils.getCurrentProviderRequestContext() : null;
+        const context = needsAnalysis || previous?.sceneDetails ? apiUtils.getCurrentProviderRequestContext() : null;
         const backend = context?.provider === 'llmaggregator' ? aggregatorUrl() : null;
+        const attempt: ComfyAttempt = {
+            instruction: feedback, status: '画像生成の準備をしています…', sceneDetails: '', images: [], selected: 0, open: false,
+        };
+        result.attempts.push(attempt);
         result.controller = controller;
+        result.notice = '';
+        result.feedback = '';
         running = result;
+        if (activeReview === result) {
+            const view = getAttemptView(result, attempt);
+            get('comfyui-review-attempts')?.append(view);
+            const input = get<HTMLTextAreaElement>('comfyui-review-feedback');
+            if (input) input.value = '';
+            renderReviewControls(result);
+            const progress = view.querySelector<HTMLElement>('.comfyui-attempt-progress');
+            progress?.focus({ preventScroll: true });
+            progress?.scrollIntoView({ block: 'nearest' });
+        }
 
         async function ask(system: string, user: unknown, imageParts?: Awaited<ReturnType<typeof thumbnail>>[]) {
             controller.signal.throwIfAborted();
@@ -464,7 +522,7 @@ const comfyUi = (() => {
             })).text as string;
         }
         function update(status: string, progress?: [number, number]) {
-            if (!result.discarded) reviewStatus(result, status, progress);
+            if (!result.discarded) reviewStatus(result, attempt, status, progress);
         }
 
         try {
@@ -473,7 +531,7 @@ const comfyUi = (() => {
                 : config);
             const count = comfyNumber(config.batchCount, 'バッチカウント', 1);
             const comfyClient = client(config, controller.signal);
-            let sceneDetails = result.sceneDetails;
+            let sceneDetails = previous?.sceneDetails ?? '';
             if (needsAnalysis) {
                 const story = result.history.join('\n\n');
                 if (!result.summary && story) {
@@ -499,7 +557,7 @@ const comfyUi = (() => {
                             revisionRequest: feedback,
                             previousPositive: previousPositive ?? config.positive,
                             previousNegative: previousNegative ?? config.negative,
-                            previousScene: result.sceneDetails,
+                            previousScene: previous?.sceneDetails ?? '',
                         } : { supplementalInstruction: feedback }
                     )) },
                 );
@@ -515,8 +573,9 @@ const comfyUi = (() => {
             }
             const positive = String(prompt.graph['6'].inputs.text);
             const negative = String(prompt.graph['7'].inputs.text);
-            result.positive = positive;
-            result.negative = negative;
+            attempt.positive = positive;
+            attempt.negative = negative;
+            attempt.sceneDetails = sceneDetails;
 
             const failures: string[] = [];
             const initialSeed = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -591,20 +650,14 @@ const comfyUi = (() => {
                     }
                 }
             }
-            result.images.forEach(image => URL.revokeObjectURL(image.url));
-            result.images = images.splice(0);
-            result.selected = selected;
-            result.sceneDetails = sceneDetails;
-            if (feedback && result.feedback.trim() === feedback) {
-                result.feedback = '';
-                const input = get<HTMLTextAreaElement>('comfyui-review-feedback');
-                if (activeReview === result && input) input.value = '';
-            }
-            update(`${result.images.length} 枚を取得しました。${selectionStatus}${failures.length || generationError ? ' 一部の生成または取得に失敗しました。' : ''}`);
+            attempt.images = images.splice(0);
+            attempt.selected = selected;
+            update(`${attempt.images.length} 枚を取得しました。${selectionStatus}${failures.length || generationError ? ' 一部の生成または取得に失敗しました。' : ''}`);
         } catch (error) {
-            if (result.images.length) {
-                result.positive = previousPositive;
-                result.negative = previousNegative;
+            if (feedback && !result.discarded) {
+                result.feedback = feedback;
+                const input = get<HTMLTextAreaElement>('comfyui-review-feedback');
+                if (activeReview === result && input) input.value = feedback;
             }
             update(controller.signal.aborted
                 ? 'ブラウザでの待機を中止しました。送信済みの処理は ComfyUI で続く場合があります。'
@@ -613,7 +666,10 @@ const comfyUi = (() => {
             images.forEach(image => URL.revokeObjectURL(image.url));
             result.controller = null;
             if (running === result) running = null;
-            if (!result.discarded && activeReview === result) renderReview(true);
+            if (!result.discarded && activeReview === result) {
+                renderAttempt(result, attempt, true);
+                renderReviewControls(result);
+            }
         }
     }
 
@@ -631,7 +687,6 @@ const comfyUi = (() => {
         };
         document.addEventListener('visibilitychange', restoreReview);
         window.addEventListener('pageshow', restoreReview);
-        get('comfyui-review-stop')?.addEventListener('click', () => activeReview?.controller?.abort());
         get('comfyui-review-discard')?.addEventListener('click', () => { if (activeReview) void discard(activeReview); });
         get('comfyui-review-button')?.addEventListener('click', () => {
             uiUtils.setHeaderMenuOpen(false);

@@ -5346,19 +5346,46 @@ font-size: 1.142em !important;
     overflow-wrap: anywhere;
     user-select: text;
 }
-#comfyui-review-progress {
+.comfyui-review-progress {
     width: min(100%, 25rem);
 }
-#comfyui-review-images .comfyui-controls {
+.comfyui-review-images .comfyui-controls {
     margin: 0.5rem 0;
     align-items: center;
 }
+#comfyui-review-discard {
+    background-color: #b42318;
+    color: #fff;
+}
+#comfyui-review-discard:hover:not(:disabled) {
+    background-color: #912018;
+}
+#comfyui-review-notice {
+    width: min(900px, 100%);
+    margin: 0 auto 12px;
+}
+.comfyui-review-attempt {
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--border-tertiary);
+}
+.comfyui-attempt-progress,
+.comfyui-review-prompt,
+.comfyui-review-images {
+    margin-top: 0.75rem;
+}
+.comfyui-review-submitted,
 #comfyui-review-feedback-form {
     display: grid;
     gap: 0.5rem;
     justify-items: start;
 }
-#comfyui-review-feedback {
+#comfyui-review-feedback-form label,
+.comfyui-review-submitted label {
+    width: 100%;
+}
+#comfyui-review-feedback,
+.comfyui-review-instruction {
+    display: block;
     width: 100%;
     box-sizing: border-box;
 }
