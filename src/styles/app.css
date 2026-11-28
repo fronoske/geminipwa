@@ -5325,9 +5325,21 @@ font-size: 1.142em !important;
         text-overflow: ellipsis;
     }
 }
-.comfyui-review-body #comfyui-review-source {
-    white-space: pre-wrap;
+#comfyui-review-source-label {
+    display: block;
+    margin-bottom: 0.4rem;
+}
+#comfyui-review-source {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.6rem;
+    border: 1px solid var(--border-tertiary);
+    border-radius: 4px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
     overflow-wrap: anywhere;
+    user-select: text;
 }
 .comfyui-review-body pre {
     white-space: pre-wrap;
