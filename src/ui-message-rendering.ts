@@ -318,6 +318,9 @@ appendMessage(role, content, index, isStreamingPlaceholder = false, cascadeInfo 
                     this._renderEmptyModelResponseDiagnostic(contentDiv, messageData, messageApiProvider);
                 }
                 messageDiv.appendChild(contentDiv);
+                if (role === 'model' && typeof comfyUi !== 'undefined' && messageData?.comfyImages?.length) {
+                    comfyUi.renderPublished(messageDiv, messageData);
+                }
 
                 const citationDetailsDiv = document.createElement('div');
                 citationDetailsDiv.classList.add('citation-details-container');
@@ -395,7 +398,7 @@ appendMessage(role, content, index, isStreamingPlaceholder = false, cascadeInfo 
                     copyButton.textContent = 'コピー';
                     copyButton.title = 'テキストをコピー';
                     copyButton.classList.add('js-copy-btn');
-                    actionsDiv.appendChild(copyButton);
+                    if (role !== 'model') actionsDiv.appendChild(copyButton);
 
                     if (role === 'user' || role === 'model') {
                         const retryButton = document.createElement('button');
@@ -405,36 +408,42 @@ appendMessage(role, content, index, isStreamingPlaceholder = false, cascadeInfo 
                         actionsDiv.appendChild(retryButton);
                     }
 
-                    if (role === 'model' && !isStreamingPlaceholder && content && typeof comfyUi !== 'undefined') {
-                        const imageButton = document.createElement('button');
-                        imageButton.type = 'button';
-                        imageButton.className = 'js-comfyui-answer';
-                        imageButton.hidden = !comfyUi.isEnabled();
-                        imageButton.textContent = 'この回答を画像化';
-                        actionsDiv.appendChild(imageButton);
+                    if (role === 'model' && !isStreamingPlaceholder) {
+                        this.renderResponseActions(actionsDiv, messageData, messageApiProvider);
                     }
+                    messageDiv.appendChild(actionsDiv);
+                }
 
-                    const hasTokenDetails = role === 'model' && messageData?.usageMetadata
-                        && typeof messageData.usageMetadata.candidatesTokenCount === 'number'
-                        && typeof messageData.usageMetadata.totalTokenCount === 'number';
-                    const lorebookSnapshot = role === 'model'
-                        ? lorebookUtils.normalizeContextSnapshot(messageData?.lorebookContext)
-                        : null;
-                    const hasLorebookDetails = lorebookSnapshot?.status === 'applied'
-                        || lorebookSnapshot?.status === 'unavailable';
+                if (isStreamingPlaceholder) {
+                    messageDiv.id = `streaming-message-${index}`;
+                }
+                elements.messageContainer.appendChild(messageDiv);
+            },
 
-                    if (role === 'model' && (hasTokenDetails || hasLorebookDetails)) {
-                        const detailsButton = document.createElement('button');
-                        detailsButton.type = 'button';
-                        detailsButton.classList.add('js-response-details-btn');
-                        detailsButton.title = '応答の送信情報を表示';
-                        detailsButton.setAttribute('aria-label', '応答の送信情報を表示');
-                        if (!hasTokenDetails) {
-                            detailsButton.classList.add('response-reference-display');
-                            detailsButton.textContent = '参照';
-                            actionsDiv.appendChild(detailsButton);
-                        } else {
-                            detailsButton.classList.add('token-count-display');
+            renderResponseActions(actionsDiv, messageData, messageApiProvider) {
+                actionsDiv.querySelector('.js-response-details-btn')?.remove();
+                actionsDiv.querySelector('.message-more')?.remove();
+                const hasTokenDetails = messageData?.usageMetadata
+                    && typeof messageData.usageMetadata.candidatesTokenCount === 'number'
+                    && typeof messageData.usageMetadata.totalTokenCount === 'number';
+                const lorebookSnapshot = messageData
+                    ? lorebookUtils.normalizeContextSnapshot(messageData?.lorebookContext)
+                    : null;
+                const hasLorebookDetails = lorebookSnapshot?.status === 'applied'
+                    || lorebookSnapshot?.status === 'unavailable';
+
+                if (hasTokenDetails || hasLorebookDetails) {
+                    const detailsButton = document.createElement('button');
+                    detailsButton.type = 'button';
+                    detailsButton.classList.add('js-response-details-btn');
+                    detailsButton.title = '応答の送信情報を表示';
+                    detailsButton.setAttribute('aria-label', '応答の送信情報を表示');
+                    if (!hasTokenDetails) {
+                        detailsButton.classList.add('response-reference-display');
+                        detailsButton.textContent = '参照';
+                        actionsDiv.appendChild(detailsButton);
+                    } else {
+                        detailsButton.classList.add('token-count-display');
                         const usage = messageData.usageMetadata;
 
                         const totalTokenCount = usage.totalTokenCount;
@@ -453,14 +462,47 @@ appendMessage(role, content, index, isStreamingPlaceholder = false, cascadeInfo 
                             detailsButton.textContent = `${formattedTotal} / 上限不明`;
                         }
                         actionsDiv.appendChild(detailsButton);
-                        }
                     }
-                    messageDiv.appendChild(actionsDiv);
                 }
 
-                if (isStreamingPlaceholder) {
-                    messageDiv.id = `streaming-message-${index}`;
+                const more = document.createElement('details');
+                more.className = 'message-more';
+                const summary = document.createElement('summary');
+                summary.textContent = '⋯';
+                summary.setAttribute('aria-label', 'その他の回答操作');
+                const menu = document.createElement('div');
+                menu.className = 'message-more-panel';
+
+                const copy = document.createElement('button');
+                copy.type = 'button';
+                copy.className = 'js-copy-btn';
+                copy.textContent = 'コピー';
+                menu.append(copy);
+
+                if (messageData?.content && typeof comfyUi !== 'undefined') {
+                    const image = document.createElement('button');
+                    image.type = 'button';
+                    image.className = 'js-comfyui-answer';
+                    image.hidden = !comfyUi.isEnabled();
+                    image.textContent = 'この回答を画像化';
+                    menu.append(image);
                 }
-                elements.messageContainer.appendChild(messageDiv);
+                more.append(summary, menu);
+                more.addEventListener('toggle', () => {
+                    if (!more.open) return;
+                    const viewport = more.closest('.main-content');
+                    if (!viewport) return;
+                    const roomAbove = summary.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+                    more.classList.toggle('opens-down', roomAbove < menu.offsetHeight);
+                });
+                more.addEventListener('keydown', event => {
+                    if (event.key === 'Escape' && more.open) {
+                        event.stopPropagation();
+                        more.open = false;
+                        summary.focus();
+                    }
+                });
+                actionsDiv.append(more);
             },
+
 });

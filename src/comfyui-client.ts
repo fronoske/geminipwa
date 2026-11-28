@@ -4,6 +4,7 @@ type ComfyWorkflow = Record<string, ComfyNode>;
 type ComfyImage = { filename: string; subfolder: string; type: string };
 type ComfyUiSettings = {
     enabled: boolean;
+    useStorySummary: boolean;
     host: string;
     port: string;
     https: boolean;
@@ -22,7 +23,7 @@ type ComfyUiSettings = {
 };
 
 const COMFYUI_DEFAULTS: ComfyUiSettings = {
-    enabled: false, host: '127.0.0.1', port: '8188', https: false, devProxy: false,
+    enabled: false, useStorySummary: true, host: '127.0.0.1', port: '8188', https: false, devProxy: false,
     model: 'hassakuAnimaV1_3.safetensors', steps: '5', cfg: '3.5', sampler: 'er_sde',
     width: '832', height: '1216', batchSize: '4', batchCount: '2',
     positive: 'masterpiece, best quality, score_7',
@@ -165,12 +166,60 @@ class ComfyUiClient {
         if (!comfyObject(data?.system)) throw new Error('ComfyUI の応答を確認できませんでした。');
     }
 
-    async generate(graph: ComfyWorkflow, outputIds: string[]): Promise<ComfyImage[]> {
-        const queued = await (await this.request('/prompt', { prompt: graph })).json();
-        if (typeof queued?.prompt_id !== 'string' || !queued.prompt_id) {
-            throw new Error('ComfyUI がジョブ ID を返しませんでした。');
+    async generate(
+        graph: ComfyWorkflow,
+        outputIds: string[],
+        onStatus?: (message: string, progress?: [number, number]) => void,
+    ): Promise<ComfyImage[]> {
+        const clientId = crypto.randomUUID();
+        let socket: WebSocket | undefined;
+        let id: string | undefined;
+        let receivedExecution = false;
+        if (onStatus) {
+            try {
+                const url = new URL(this.base + '/ws', location.href);
+                url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+                url.searchParams.set('clientId', clientId);
+                socket = new WebSocket(url);
+                socket.addEventListener('message', event => {
+                    if (typeof event.data !== 'string') return;
+                    let message;
+                    try { message = JSON.parse(event.data); } catch { return; }
+                    const data = message?.data;
+                    if (!comfyObject(data) || (id && data.prompt_id && data.prompt_id !== id)) return;
+                    if (message.type === 'progress' && typeof data.value === 'number'
+                        && typeof data.max === 'number' && data.max > 0 && data.value >= 0 && data.value <= data.max) {
+                        receivedExecution = true;
+                        onStatus(`画像を生成しています（ステップ ${data.value} / ${data.max}）`, [data.value, data.max]);
+                    } else if (message.type === 'execution_start') {
+                        receivedExecution = true;
+                        onStatus('ComfyUI が実行を開始しました…');
+                    } else if (message.type === 'executing' && data.node === '8') {
+                        receivedExecution = true;
+                        onStatus('生成結果を画像に変換しています…');
+                    } else if (message.type === 'executing' && data.node === null) {
+                        receivedExecution = true;
+                        onStatus('ComfyUI の実行が完了しました。画像情報を確認しています…');
+                    }
+                });
+            } catch {
+                // The HTTP history still reports completion if WebSocket access is unavailable.
+            }
         }
-        const id = queued.prompt_id;
+        try {
+            const queued = await (await this.request('/prompt', { prompt: graph, client_id: clientId })).json();
+            if (typeof queued?.prompt_id !== 'string' || !queued.prompt_id) {
+                throw new Error('ComfyUI がジョブ ID を返しませんでした。');
+            }
+            id = queued.prompt_id;
+            if (!receivedExecution) onStatus?.('キューに登録しました。ComfyUI の実行結果を待っています…');
+            return await this.waitForImages(queued.prompt_id, outputIds);
+        } finally {
+            socket?.close();
+        }
+    }
+
+    private async waitForImages(id: string, outputIds: string[]): Promise<ComfyImage[]> {
         const jobSignal = AbortSignal.any([this.signal, AbortSignal.timeout(20 * 60_000)]);
         const historyPath = `/history/${encodeURIComponent(id)}`;
         while (!jobSignal.aborted) {
@@ -211,6 +260,16 @@ class ComfyUiClient {
         }
         return blob;
     }
+}
+
+type ComfySavedImage = { id: string; dataUrl: string };
+
+function normalizeComfySavedImages(value: unknown): ComfySavedImage[] {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap(image =>
+        comfyObject(image) && typeof image.id === 'string' && image.id
+        && typeof image.dataUrl === 'string' && /^data:image\/(png|jpeg|webp|gif|avif);base64,/i.test(image.dataUrl)
+            ? [{ id: image.id, dataUrl: image.dataUrl }] : []);
 }
 
 function comfyStoryParts(messages: { role: string; content: string; siblingGroupId?: string }[]): string[] {

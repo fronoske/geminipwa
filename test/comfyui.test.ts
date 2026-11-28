@@ -64,6 +64,21 @@ describe('ComfyUI workflow integration', () => {
     expect(explicitlyDisabled).toMatchObject({ enabled: false, referenceImage: '' });
   });
 
+  it('accepts only embedded raster images for restored chat illustrations', () => {
+    const context = runtime();
+    expect(vm.runInContext(`normalizeComfySavedImages([
+      { id: 'saved', dataUrl: 'data:image/png;base64,AA==' },
+      { id: 'external', dataUrl: 'http://example.com/image.png' },
+      { id: 'svg', dataUrl: 'data:image/svg+xml;base64,AA==' },
+    ])`, context)).toEqual([{ id: 'saved', dataUrl: 'data:image/png;base64,AA==' }]);
+  });
+
+  it('defaults to using the story summary while preserving an explicit opt-out', () => {
+    const context = runtime();
+    expect(vm.runInContext('normalizeComfyUiSettings({}).useStorySummary', context)).toBe(true);
+    expect(vm.runInContext('normalizeComfyUiSettings({ useStorySummary: false }).useStorySummary', context)).toBe(false);
+  });
+
   it('keeps the last response from each retry group even when an older response is selected', () => {
     const context = runtime();
     expect(vm.runInContext(`comfyStoryParts([

@@ -528,6 +528,15 @@ Object.assign(appLogic, {
                     const button = target.closest('button');
                     const clickedMessage = target.closest('.message');
 
+                    const moreSummary = target.closest('.message-more > summary');
+                    elements.messageContainer.querySelectorAll('.message-more[open]').forEach(menu => {
+                        if (!menu.contains(target)) menu.open = false;
+                    });
+                    if (moreSummary && clickedMessage) {
+                        clickedMessage.classList.add('show-actions');
+                        return;
+                    }
+
                     if (button && clickedMessage) {
                         const index = parseInt(clickedMessage.dataset.index, 10);
 
@@ -561,6 +570,8 @@ Object.assign(appLogic, {
                             return;
                         }
                         if (button.classList.contains('js-comfyui-answer')) {
+                            const menu = button.closest('.message-more');
+                            if (menu) menu.open = false;
                             comfyUi.generateFromAnswer(index); return;
                         }
                         if (button.classList.contains('js-response-details-btn')) {
@@ -569,7 +580,7 @@ Object.assign(appLogic, {
                         }
                     }
 
-                    if (target.closest('.interactive-title-content, .code-copy-button, a[href="#"], .thought-summary-details summary, .attachment-actions button, .add-more-attachments-btn')) {
+                    if (target.closest('.interactive-title-content, .code-copy-button, a[href="#"], .thought-summary-details summary, .attachment-actions button, .add-more-attachments-btn, .comfyui-zoomable')) {
                         return;
                     }
 
@@ -589,6 +600,9 @@ Object.assign(appLogic, {
                     }
                 }, true);
                 document.body.addEventListener('click', (event) => {
+                    if (!elements.messageContainer.contains(event.target)) {
+                        elements.messageContainer.querySelectorAll('.message-more[open]').forEach(menu => { menu.open = false; });
+                    }
                     if (!elements.messageContainer.contains(event.target) &&
                         !elements.memoArea.contains(event.target) &&
                         !elements.clipboardStackArea.contains(event.target) &&

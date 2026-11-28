@@ -588,6 +588,8 @@ const getCurrentMermaidTheme = () => {
                     }
 
                     messageDiv.removeAttribute('id');
+                    const actions = messageDiv.querySelector('.message-actions');
+                    if (actions) this.renderResponseActions(actions, finalMessageData, messageApiProvider);
 
                     const msgData = state.currentMessages[index];
                     if (msgData && msgData.role === 'model' && msgData.isCascaded) {

@@ -7,6 +7,7 @@
             currentInitialPromptId: null,
             initialPromptRecords: [],
             currentMessages: [],
+            currentComfyImages: [] as ComfySavedImage[],
             pendingMessageEditSave: null,
             settings: {
                 comfyUi: {} as Partial<ComfyUiSettings>,

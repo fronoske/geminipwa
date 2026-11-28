@@ -7,6 +7,19 @@ export default defineConfig(({ mode }) => {
     publicDir: false,
     server: target ? {
       proxy: {
+        '^/__comfyui/ws(?:\\?.*)?$': {
+          target,
+          ws: true,
+          changeOrigin: true,
+          rewrite: path => path.replace(/^\/__comfyui/, ''),
+          bypass(request) {
+            const { origin, host } = request.headers;
+            if (origin !== `http://${host}` && origin !== `https://${host}`) return false;
+          },
+          configure(proxy) {
+            proxy.on('proxyReqWs', request => request.removeHeader('origin'));
+          },
+        },
         '^/__comfyui/(?:system_stats|prompt|history/[a-zA-Z0-9-]+|view)(?:\\?.*)?$': {
           target,
           changeOrigin: true,

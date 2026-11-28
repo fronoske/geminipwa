@@ -321,9 +321,9 @@ const dbUtils = {
                 });
             },
 
-            async saveChat(optionalTitle = null) {
+            async saveChat(optionalTitle = null, allowEmptyChat = false) {
                 await this.openDB();
-                if ((!state.currentMessages || state.currentMessages.length === 0)) {
+                if (!state.currentMessages?.length && !state.currentComfyImages?.length && !allowEmptyChat) {
                     return Promise.resolve(state.currentChatId);
                 }
                 return new Promise((resolve, reject) => {
@@ -346,6 +346,7 @@ const dbUtils = {
                             usageMetadata: msg.usageMetadata,
                             lorebookContext: msg.lorebookContext,
                             initialPrompt: msg.initialPrompt,
+                            ...(msg.comfyImages?.length && { comfyImages: msg.comfyImages }),
                             thoughtSummaryOpen: msg.thoughtSummaryOpen
                         }));
 
@@ -361,6 +362,7 @@ const dbUtils = {
 
                             const chatData = {
                                 messages: messagesToSave,
+                                ...(state.currentComfyImages?.length && { comfyImages: state.currentComfyImages }),
                                 updatedAt: now,
                                 createdAt: existingData ? existingData.createdAt : now,
                                 title: title,

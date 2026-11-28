@@ -36,6 +36,7 @@ Object.assign(appLogic, {
                 state.currentLorebookId = null;
                 state.currentInitialPromptId = null;
                 state.currentMessages = [];
+                state.currentComfyImages = [];
                 if (state.settings.commonSystemPrompt && state.settings.commonSystemPrompt.trim() !== '') {
                 }
 
@@ -85,6 +86,7 @@ Object.assign(appLogic, {
                     const chat = await dbUtils.getChat(id);
                     if (chat) {
                         state.currentChatId = chat.id;
+                        state.currentComfyImages = typeof normalizeComfySavedImages === 'function' ? normalizeComfySavedImages(chat.comfyImages) : [];
                         state.currentLorebookId = lorebookUtils.normalizeStoredLorebookId(chat.lorebookId);
                         state.currentInitialPromptId = chat.messages?.find(message => message.initialPrompt)?.initialPrompt?.id || null;
                         const unavailableLorebookId = state.currentLorebookId
@@ -232,6 +234,7 @@ Object.assign(appLogic, {
 
                         const newChatData = {
                             messages: duplicatedMessages,
+                            ...(chat.comfyImages?.length && { comfyImages: chat.comfyImages }),
                             updatedAt: Date.now(),
                             createdAt: Date.now(),
                             title: newTitle,

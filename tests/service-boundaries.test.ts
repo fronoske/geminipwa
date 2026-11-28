@@ -72,7 +72,7 @@ describe('application service boundaries', () => {
   it.each([
     [
       'uiUtils',
-      74,
+      75,
       [
         'ui-message-rendering',
         'ui-message-tools',

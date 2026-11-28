@@ -44,6 +44,7 @@ Object.assign(appLogic, {
             createExportableSession(chat) {
                 return {
                     title: chat.title,
+                    ...(chat.comfyImages?.length && { comfyImages: chat.comfyImages }),
                     lorebookId: lorebookUtils.normalizeStoredLorebookId(chat.lorebookId),
                     messages: chat.messages.map(msg => {
                         const messageExport = {
@@ -61,6 +62,7 @@ Object.assign(appLogic, {
                         if (msg.usageMetadata) messageExport.usageMetadata = msg.usageMetadata;
                         if (msg.lorebookContext) messageExport.lorebookContext = msg.lorebookContext;
                         if (msg.initialPrompt) messageExport.initialPrompt = msg.initialPrompt;
+                        if (msg.comfyImages?.length) messageExport.comfyImages = msg.comfyImages;
                         if (msg.finishReason) messageExport.finishReason = msg.finishReason;
                         if (msg.finishMessage) messageExport.finishMessage = msg.finishMessage;
                         if (msg.safetyRatings) messageExport.safetyRatings = msg.safetyRatings;
@@ -117,6 +119,9 @@ Object.assign(appLogic, {
             createImportedSession(chatData, titlePrefix, importTimestamp) {
                 const newChat = {
                     title: `${titlePrefix}${chatData.title}`.substring(0, 100),
+                    ...(chatData.comfyImages?.length && typeof normalizeComfySavedImages !== 'undefined' && {
+                        comfyImages: normalizeComfySavedImages(chatData.comfyImages),
+                    }),
                     lorebookId: lorebookUtils.normalizeStoredLorebookId(chatData.lorebookId),
                     messages: (chatData.messages || []).map(msg => ({
                         role: msg.role,
@@ -140,6 +145,9 @@ Object.assign(appLogic, {
                         groundingMetadata: msg.groundingMetadata || undefined,
                         usageMetadata: msg.usageMetadata || undefined,
                         lorebookContext: lorebookUtils.normalizeContextSnapshot(msg.lorebookContext) || undefined,
+                        ...(msg.comfyImages?.length && typeof normalizeComfySavedImages !== 'undefined' && {
+                            comfyImages: normalizeComfySavedImages(msg.comfyImages),
+                        }),
                         initialPrompt: msg.initialPrompt ? initialPromptUtils.normalizeSnapshot(msg.initialPrompt) || undefined : undefined,
                         finishReason: msg.finishReason || undefined,
                         finishMessage: msg.finishMessage || undefined,

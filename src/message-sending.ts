@@ -333,6 +333,7 @@ Object.assign(appLogic, {
                         }
 
                         const chatToSave = {
+                            ...(state.currentComfyImages?.length && { comfyImages: state.currentComfyImages }),
                             messages: currentContextMessages.map(msg => ({
                                 role: msg.role, content: msg.content, timestamp: msg.timestamp,
                                 thoughtSummary: msg.thoughtSummary || null,
@@ -354,6 +355,7 @@ Object.assign(appLogic, {
                                 ...(msg.usageMetadata && { usageMetadata: msg.usageMetadata }),
                                 ...(msg.lorebookContext && { lorebookContext: msg.lorebookContext }),
                                 ...(msg.initialPrompt && { initialPrompt: msg.initialPrompt }),
+                                ...(msg.comfyImages?.length && { comfyImages: msg.comfyImages }),
                                 ...(msg.thoughtSummaryOpen !== undefined && { thoughtSummaryOpen: msg.thoughtSummaryOpen }),
                             })),
                             updatedAt: Date.now(),
