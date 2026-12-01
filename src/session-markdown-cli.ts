@@ -5,7 +5,7 @@ import { basename, dirname, extname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAnalysisClient, createTokenUsage, defaultAnalysisMaxOutputTokens,
   findContradictions, formatTokenUsage, insertHeadings,
-  type TokenUsage } from './session-markdown-ai.js';
+  type Reference, type TokenUsage } from './session-markdown-ai.js';
 
 type Mode = 'novel' | 'chat';
 type Message = {
@@ -17,7 +17,7 @@ type Message = {
 type Session = { title: string; messages: Message[] };
 type Options = {
   input: string; mode: Mode; session?: number; all: boolean; output?: string;
-  headings: boolean; verify: boolean; model: string; reasoningEffort: string;
+  headings: boolean; verify: boolean; references: string[]; model: string; reasoningEffort: string;
   baseUrl: string; timeoutMs: number; maxOutputTokens: number;
 };
 
@@ -35,6 +35,9 @@ const usage = `使い方:
   --headings      小説本文を LLM で解析し、見出しを挿入（novel のみ）
   --verify
                   人物情報の矛盾候補を別の Markdown ファイルに報告（novel のみ）
+  --reference パス
+                  --verify で照合する Lorebook JSON または UTF-8 テキスト。複数指定可
+                  指定資料の内容は照合に使う LLM API に送信します
   --model ID      モデル ID（既定: ${defaultModel}）
   --reasoning-effort 値
                   推論量（既定: ${defaultReasoningEffort}）
@@ -58,6 +61,7 @@ export function parseArgs(args: string[]): Options | null {
   let output: string | undefined;
   let headings = false;
   let verify = false;
+  const references: string[] = [];
   let model = defaultModel;
   let reasoningEffort = defaultReasoningEffort;
   let baseUrl = defaultBaseUrl;
@@ -80,6 +84,10 @@ export function parseArgs(args: string[]): Options | null {
       headings = true;
     } else if (arg === '--verify') {
       verify = true;
+    } else if (arg === '--reference') {
+      const value = args[++i];
+      if (!value?.trim() || value.startsWith('-')) throw new Error('--reference に資料のパスを指定してください。');
+      references.push(value);
     } else if (arg === '--output') {
       output = args[++i];
       if (!output) throw new Error('--output にパスを指定してください。');
@@ -120,8 +128,57 @@ export function parseArgs(args: string[]): Options | null {
   if (mode === 'chat' && (headings || verify)) {
     throw new Error('--headings と --verify は novel モード専用です。');
   }
-  return { input, mode, session, all, output, headings, verify,
+  if (references.length && !verify) throw new Error('--reference には --verify が必要です。');
+  return { input, mode, session, all, output, headings, verify, references,
     model, reasoningEffort, baseUrl, timeoutMs, maxOutputTokens };
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+export function parseReference(text: string, path: string): Reference[] {
+  const name = path.replace(/[\r\n]+/g, ' ');
+  if (!text.trim() || text.includes('\0')) throw new Error(`資料に UTF-8 のテキストがありません: ${name}`);
+  let data: Record<string, unknown> | undefined;
+  try { data = asRecord(JSON.parse(text)); } catch { /* プレーンテキストとして扱う */ }
+  const book = asRecord(data?.lorebook) ?? data;
+  const packaged = data?.format === 'GeminiPWA Lorebook';
+  const structured = typeof book?.schemaVersion === 'number' && typeof book.storyCore === 'string'
+    && Array.isArray(book.characters);
+  if (!packaged && !structured) return [{ name, text }];
+  const entries = data?.lorebooks;
+  const books = packaged
+    ? (Array.isArray(entries) ? entries.map(entry => asRecord(asRecord(entry)?.lorebook)) : [])
+    : [book];
+  if (!books.length) throw new Error(`資料に Lorebook が含まれていません: ${name}`);
+  return books.map((lorebook, index) => {
+    if (!lorebook || typeof lorebook.storyCore !== 'string' || !Array.isArray(lorebook.characters)) {
+      throw new Error(`資料の ${index + 1} 件目の Lorebook の形式が不正です: ${name}`);
+    }
+    const label = typeof lorebook.name === 'string' ? lorebook.name.replace(/[\r\n]+/g, ' ').trim() : '';
+    const { storyCore, characters, addressing, conditionalMemories } = lorebook;
+    const characterIndex = characters.map(asRecord).filter(character => character !== undefined)
+      .map(({ id, name, aliases }) => ({ id, name, aliases }));
+    return {
+      name: `${name}（Lorebook ${index + 1}${label ? `「${label}」` : ''}）`,
+      text: JSON.stringify({ storyCore, characters, addressing, conditionalMemories }, null, 2),
+      characterIndex,
+    };
+  });
+}
+
+async function readReferences(paths: string[]): Promise<Reference[]> {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const sources = await Promise.all(paths.map(async path => {
+    const bytes = await readFile(resolve(path));
+    let text: string;
+    try { text = decoder.decode(bytes); } catch {
+      throw new Error(`資料を UTF-8 として読み込めません: ${path}`);
+    }
+    return parseReference(text, path);
+  }));
+  return sources.flat();
 }
 
 export function parseSessions(data: unknown): Session[] {
@@ -243,6 +300,7 @@ async function main(tokenUsage: TokenUsage): Promise<void> {
   if (needsAi && !apiKey) throw new Error(isOpenRouter
     ? 'LLM オプションには OPENROUTER_API_KEY または OPENAI_API_KEY が必要です。'
     : 'LLM オプションには OPENAI_API_KEY が必要です。');
+  const references = await readReferences(options.references);
   const baseAsk = needsAi ? createAnalysisClient({ apiKey: apiKey!, model: options.model,
     reasoningEffort: options.reasoningEffort, baseUrl: options.baseUrl, timeoutMs: options.timeoutMs,
     usage: tokenUsage }) : null;
@@ -255,7 +313,7 @@ async function main(tokenUsage: TokenUsage): Promise<void> {
     if (needsAi) stderr.write(`セッション ${output.index + 1}/${sessions.length}: ${session.title.replace(/\s+/g, ' ').trim()}\n`);
     const original = renderSession(session, options.mode);
     const report = options.verify
-      ? await findContradictions(original, session.title, ask!, options.maxOutputTokens) : null;
+      ? await findContradictions(original, session.title, ask!, options.maxOutputTokens, references) : null;
     const content = options.headings
       ? await insertHeadings(original, ask!, options.maxOutputTokens) : original;
     await mkdir(dirname(output.path), { recursive: true });

@@ -58,6 +58,29 @@ describe('novel LLM analysis', () => {
     expect(report).not.toContain('除外しました');
   });
 
+  it('requires evidence from the novel and verifies each reference citation against its own source', async () => {
+    const novelFact = { person: '綾', category: 'setting', fact: '右利き', paragraph: 1, quote: '右利き' };
+    const ask = vi.fn(async (name: string, _schema: unknown, _instructions: string, input: string) => {
+      if (name === 'novel_facts') return { observations: [novelFact] };
+      if (name === 'reference_facts') return { observations: input.includes('両利き')
+        ? [{ ...novelFact, fact: '両利き', quote: '両利き' }]
+        : [{ ...novelFact, fact: '左利き', quote: '左利き' }, { ...novelFact, quote: '本文だけにある引用' }] };
+      expect(JSON.parse(input).map(({ source }: { source: number }) => source)).toEqual([0, 1, 2]);
+      return { conflicts: [
+        { firstId: 2, secondId: 1, reason: '本文と設定資料で利き手が異なる。' },
+        { firstId: 2, secondId: 3, reason: '資料同士の食い違い。' },
+      ] };
+    });
+    const report = await findContradictions('綾は右利き。本文だけにある引用', '短編', ask, 2048, [
+      { name: 'lorebook.json', text: '綾は左利き。' }, { name: 'memo.md', text: '綾は両利き。' },
+    ]);
+    expect(report).toContain('本文 段落 1: 「右利き」');
+    expect(report).toContain('資料 lorebook.json 段落 1: 「左利き」');
+    expect(report).toContain('外部資料と照合できない抽出を 1 件除外');
+    expect(report).not.toContain('資料同士の食い違い');
+    expect(report).not.toContain('本文だけにある引用');
+  });
+
   it('retries an unsupported quote, then reports unresolved rows without claiming full coverage', async () => {
     const ask = vi.fn(async () => ({ observations: [
       { person: '綾', category: 'memory', fact: '架空', paragraph: 1, quote: '存在しない引用' },
