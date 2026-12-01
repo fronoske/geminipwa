@@ -734,7 +734,7 @@ describe('Lorebook JSON CLI', () => {
   it('clears schema and implementation errors caused by invalid addressing contexts', async () => {
     const schema = readJson('schemas/lorebook.schema.json');
     const runtime = await loadLorebookRuntime();
-    const lorebook = structuredClone(readJson('tests/fixtures/lorebook.json')[0]);
+    const lorebook = structuredClone(readJson('test/fixtures/lorebook.json')[0]);
     lorebook.addressing.exactRules[0].forms[0].context = '心の中';
     lorebook.addressing.fallbackRules[0].context = '二人きり';
 
@@ -801,7 +801,7 @@ describe('Lorebook JSON CLI', () => {
 
   it('uses the formal schema, implementation validator, and reference audit', async () => {
     const schema = readJson('schemas/lorebook.schema.json');
-    const fixture = readJson('tests/fixtures/lorebook.json')[0];
+    const fixture = readJson('test/fixtures/lorebook.json')[0];
     const runtime = await loadLorebookRuntime();
 
     expect(validateJsonSchema(fixture, schema)).toEqual([]);

@@ -7,7 +7,7 @@ const projectRoot = path.resolve(import.meta.dirname, '..');
 const readFile = (filename: string): string =>
   fs.readFileSync(path.join(projectRoot, filename), 'utf8');
 
-const fixtureLorebooks = JSON.parse(readFile('tests/fixtures/lorebook.json'));
+const fixtureLorebooks = JSON.parse(readFile('test/fixtures/lorebook.json'));
 
 const createLorebookContext = (lorebooks = fixtureLorebooks) => {
   const context = vm.createContext({ LOCAL_LOREBOOKS: lorebooks });

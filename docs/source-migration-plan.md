@@ -66,7 +66,7 @@
 │       ├── attachments.ts
 │       ├── clipboard.ts
 │       └── memo.ts
-├── tests/
+├── test/
 ├── package.json
 ├── tsconfig.json
 ├── vite.config.ts
