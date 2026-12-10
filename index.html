@@ -8258,7 +8258,7 @@ const LIGHT_MODE_MODEL_MESSAGE_COLOR = '#e5e5ea';
 const LIGHT_MODE_SECONDARY_COLOR = '#f0f2f5';
 const LIGHT_MODE_HEADER_COLOR = '#4a90e2';
 const LIGHT_MODE_PRIMARY_COLOR = '#ffffff';
-const APP_VERSION = "2026.12.11-08:04";
+const APP_VERSION = "2026.12.11-08:18";
 const formatLocalDateStamp = (date = new Date()) => [
     date.getFullYear(),
     String(date.getMonth() + 1).padStart(2, '0'),
@@ -9067,6 +9067,17 @@ function normalizeComfySavedImages(value) {
     return value.flatMap(image => comfyObject(image) && typeof image.id === 'string' && image.id
         && typeof image.dataUrl === 'string' && /^data:image\/(png|jpeg|webp|gif|avif);base64,/i.test(image.dataUrl)
         ? [{ id: image.id, dataUrl: image.dataUrl }] : []);
+}
+function comfyLorebookMessages(messages, target, scanMessageCount) {
+    if (scanMessageCount <= 1)
+        return [];
+    const preceding = target ? messages.slice(0, messages.indexOf(target)) : messages;
+    return preceding
+        .filter(message => message.role === 'user' || (message.role === 'model'
+        && (!message.isCascaded || message.isSelected)
+        && (!target?.siblingGroupId || message.siblingGroupId !== target.siblingGroupId)))
+        .slice(1 - scanMessageCount)
+        .map(message => ({ role: message.role, content: lorebookUtils.messageText(message) }));
 }
 function comfyStoryParts(messages) {
     const latestByGroup = new Map();
@@ -24882,10 +24893,13 @@ const comfyUi = (() => {
         const config = mode === 'manual' ? readFields() : settings();
         if (mode === 'scene' && !config.enabled)
             return;
+        const messages = state.currentMessages;
         const lorebook = mode === 'scene' ? lorebookUtils.getLorebook(state.currentLorebookId) : null;
         const characters = (lorebook?.characters ?? []).map((character) => ({ name: character.name, aliases: character.aliases, description: character.core }));
         const result = {
             id: crypto.randomUUID(), target, source, config, characters, storySetting: lorebook?.storyCore ?? '',
+            lorebookId: lorebook?.id ?? null,
+            lorebookMessages: lorebook ? comfyLorebookMessages(messages, target, lorebook.retrieval.scanMessageCount) : [],
             history: mode === 'scene' && config.useStorySummary ? comfyStoryParts(state.currentMessages) : [],
             summary: '', notice: '', feedback: '', attempts: [], controller: null, saving: false, discarded: false,
         };
@@ -24964,6 +24978,11 @@ const comfyUi = (() => {
                 }
                 update(revisePrompt ? '修正指示をもとにプロンプトを改善しています…' : '画像用のプロンプトを作成しています…');
                 const revising = revisePrompt || !source;
+                const memoryContext = result.lorebookId ? lorebookUtils.selectContext(result.lorebookId, [
+                    ...result.lorebookMessages,
+                    { role: 'user', content: [source, feedback].filter(Boolean).join('\n\n') },
+                ]) : null;
+                const conditionalMemories = (memoryContext?.memories ?? []).map((memory) => memory.content);
                 const instruction = revising
                     ? 'ユーザーの指示を反映し、元の Positive と Negative Prompt を見直してください。矛盾する記述は置き換え、変更不要な画質指定や場面設定は維持してください。positive と negative に今回送信する完全なプロンプトを、description に描画内容を返してください。'
                     : '指定された一場面を具体化してください。ユーザーから補足指示があれば優先し、対象本文、要約、人物設定を参考にしてください。後の時点の人物の状態を混ぜないでください。設定の共通 Positive Prompt（basePositive）の指定を組み込み、positive に今回送信する完全な Positive Prompt を、negative に場面固有の Negative Prompt を、description に描画内容を返してください。';
@@ -24973,10 +24992,10 @@ const comfyUi = (() => {
                     '2. 人数・作品属性・全体テーマのタグ（例: 3people, 1boy, 2girls, original, banquet, school uniform）。',
                     '3. 画風・ライティング・カメラ効果のタグ（例: sharp focus, crisp lineart, vivid colors, high contrast, rim lighting）。',
                     '4. 場面、人物の見た目や服装、ポーズ、動き、人物同士の関係や配置、背景と構図を具体的な英文で描写してください。最後のタグを半角ピリオド（.）で締め、改行または半角スペースを入れてから英文を始めてください。',
-                    '場面全体に共通する要素はタグにまとめ、同じ意味のタグを重複させたり、タグの内容を英文で言い換えて繰り返したりしないでください。英文では人物ごとの髪型、眼鏡、表情、動作、位置関係など、タグで表しきれない具体的な違いや関係を描写してください。たとえば school uniform をタグに入れた場合、英文では制服の着用自体を繰り返さず、人物ごとに異なる服装の特徴があれば具体的に描写してください。',
+                    '同じ意味のタグや、タグの内容の単なる言い換えは避けてください。英文では、人物ごとの特徴や動作に加え、共通する要素でもタグに含まれない具体的な情報を描写してください。場面に当てはまる人物設定・ストーリー設定・条件付き記憶に服装や外見の指定がある場合は、色、形、柄、装飾などを Positive Prompt に具体的に反映してください。たとえば school uniform と指定のブレザーの色やボタンの形は別の情報です。複数人が同じデザインの制服を着る場合は、その詳細を英文で一度まとめて描写してください。明示された補足・修正指示は優先し、対象場面と異なる時点や衣装の設定は混ぜないでください。',
                 ].join('\n');
                 const request = {
-                    source, summary: result.summary, characters, storySetting,
+                    source, summary: result.summary, characters, storySetting, conditionalMemories,
                     ...(revising ? {
                         revisionRequest: feedback,
                         previousPositive: previousPositive ?? config.positive,

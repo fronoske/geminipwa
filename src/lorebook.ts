@@ -178,7 +178,7 @@ const lorebookUtils = {
         return `${character.name} (${character.detectionScore}): ${character.core}`;
     },
 
-    selectContext(lorebookId, messages = [], roleInstruction = '') {
+    selectContext(lorebookId, messages: { role?: string; content?: string }[] = [], roleInstruction = '') {
         const lorebook = this.getLorebook(lorebookId);
         if (!lorebook) return null;
 

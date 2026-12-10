@@ -339,7 +339,26 @@ function normalizeComfySavedImages(value: unknown): ComfySavedImage[] {
             ? [{ id: image.id, dataUrl: image.dataUrl }] : []);
 }
 
-function comfyStoryParts(messages: { role: string; content: string; siblingGroupId?: string }[]): string[] {
+type ComfySceneMessage = {
+    role: string;
+    content: string;
+    siblingGroupId?: string;
+    isCascaded?: boolean;
+    isSelected?: boolean;
+};
+
+function comfyLorebookMessages(messages: ComfySceneMessage[], target: ComfySceneMessage | undefined, scanMessageCount: number) {
+    if (scanMessageCount <= 1) return [];
+    const preceding = target ? messages.slice(0, messages.indexOf(target)) : messages;
+    return preceding
+        .filter(message => message.role === 'user' || (message.role === 'model'
+            && (!message.isCascaded || message.isSelected)
+            && (!target?.siblingGroupId || message.siblingGroupId !== target.siblingGroupId)))
+        .slice(1 - scanMessageCount)
+        .map(message => ({ role: message.role, content: lorebookUtils.messageText(message) }));
+}
+
+function comfyStoryParts(messages: ComfySceneMessage[]): string[] {
     const latestByGroup = new Map<string, number>();
     messages.forEach((message, index) => {
         if (message.role === 'model' && message.siblingGroupId) latestByGroup.set(message.siblingGroupId, index);

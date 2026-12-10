@@ -10,6 +10,36 @@ function runtime() {
 }
 
 describe('ComfyUI workflow integration', () => {
+  it('retrieves conditional memories for the depicted answer without using alternate or later answers', () => {
+    const context = runtime();
+    vm.runInContext(readFileSync(new URL('../.build/runtime/lorebook.js', import.meta.url), 'utf8'), context);
+    const memories = vm.runInContext(`
+      (() => {
+        const lorebook = {
+          id: 'uniform-test',
+          characters: [{ id: 'aki', name: '秋', aliases: ['秋'], core: '高校生' }],
+          conditionalMemories: [
+            { anyCharacters: ['aki'], keywords: ['制服'], content: '紺のブレザーに銀ボタン' },
+            { keywords: ['私服'], content: '白いパーカー' },
+            { keywords: ['体育着'], content: '赤いジャージ' },
+          ],
+          retrieval: { scanMessageCount: 4, maxCharacterCores: 4, maxConditionalMemories: 4, maxDynamicCharacters: 500 },
+        };
+        globalThis.state = { lorebookRecords: [{ lorebook }] };
+        const target = { role: 'model', content: '秋が教室に入る。', siblingGroupId: 'group' };
+        const messages = [
+          { role: 'user', content: '制服姿で登校する。' },
+          { role: 'model', content: '私服で登校した。', siblingGroupId: 'group', isCascaded: true, isSelected: true },
+          target,
+          { role: 'model', content: '体育着に着替えた。' },
+        ];
+        const preceding = comfyLorebookMessages(messages, target, lorebook.retrieval.scanMessageCount);
+        return lorebookUtils.selectContext(lorebook.id, [...preceding, target]).memories.map(memory => memory.content);
+      })()
+    `, context);
+    expect(memories).toEqual(['紺のブレザーに銀ボタン']);
+  });
+
   it('builds the internal workflow without uploaded data and preserves configured prompts', () => {
     const context = runtime();
     const { manual, scene, outputs } = vm.runInContext(`
