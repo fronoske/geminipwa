@@ -1,6 +1,7 @@
 // Bundled into the generated index.html from this TypeScript source.
 type ComfyUiField = keyof ComfyUiSettings;
 type ComfyCandidate = { blob: Blob; filename: string; url: string };
+type ComfyViewerImage = { src: string; label: string };
 type ComfyTarget = {
     role: string;
     content: string;
@@ -56,6 +57,8 @@ const comfyUi = (() => {
     let testingConnection = false;
     let savingPublished = false;
     let imageUndo: ComfyImageUndo | null = null;
+    let viewerImages: ComfyViewerImage[] = [];
+    let viewerIndex = 0;
 
     function settings(): ComfyUiSettings {
         return normalizeComfyUiSettings(state.settings.comfyUi);
@@ -145,24 +148,83 @@ const comfyUi = (() => {
         });
     }
 
-    function buildImage(src: string, label: string) {
+    function showViewerImage(index: number) {
+        const image = viewerImages[index];
+        const expanded = get<HTMLImageElement>('comfyui-image-viewer-image');
+        const caption = get('comfyui-image-viewer-caption');
+        if (!image || !expanded || !caption) return;
+        expanded.src = image.src;
+        expanded.alt = image.label;
+        caption.textContent = image.label;
+        viewerIndex = index;
+    }
+
+    function buildImage(images: ComfyViewerImage[], index = 0, doubleTap = false) {
+        const { src, label } = images[index];
         const zoom = document.createElement('button');
         zoom.type = 'button';
         zoom.className = 'comfyui-zoomable';
-        zoom.setAttribute('aria-label', `${label}を最大化（ダブルタップ）`);
+        zoom.setAttribute('aria-label', `${label}を最大化${doubleTap ? '（ダブルタップ）' : ''}`);
         const image = new Image();
         image.src = src;
         image.alt = label;
         zoom.append(image);
-        bindImageZoom(zoom, () => {
+        const open = () => {
             const viewer = get<HTMLDialogElement>('comfyui-image-viewer');
-            const expanded = get<HTMLImageElement>('comfyui-image-viewer-image');
-            if (!viewer || !expanded) return;
-            expanded.src = src;
-            expanded.alt = label;
-            if (!viewer.open) viewer.showModal();
-        });
+            if (!viewer || viewer.open) return;
+            viewerImages = images;
+            showViewerImage(index);
+            viewer.showModal();
+        };
+        if (doubleTap) bindImageZoom(zoom, open);
+        else zoom.addEventListener('click', open);
         return zoom;
+    }
+
+    function bindImageViewer(viewer: HTMLDialogElement, image: HTMLImageElement) {
+        let gesture: PointerEvent | null = null;
+        let lastTap: PointerEvent | null = null;
+        const resetGesture = () => { gesture = lastTap = null; };
+        viewer.addEventListener('close', () => {
+            if (viewer.open) return;
+            resetGesture();
+            viewerImages = [];
+            image.removeAttribute('src');
+        });
+        viewer.addEventListener('keydown', event => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            lastTap = null;
+            showViewerImage(viewerIndex + (event.key === 'ArrowLeft' ? -1 : 1));
+        });
+        image.addEventListener('pointerdown', event => {
+            if (!event.isPrimary) {
+                resetGesture();
+                return;
+            }
+            if (event.button !== 0) return;
+            gesture = event;
+            image.setPointerCapture(event.pointerId);
+        });
+        image.addEventListener('pointercancel', resetGesture);
+        image.addEventListener('pointerup', event => {
+            if (gesture?.pointerId !== event.pointerId) return;
+            const dx = event.clientX - gesture.clientX;
+            const dy = event.clientY - gesture.clientY;
+            gesture = null;
+            if (Math.abs(dx) >= SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
+                lastTap = null;
+                showViewerImage(viewerIndex + (dx < 0 ? 1 : -1));
+            } else if (Math.hypot(dx, dy) > 12) {
+                lastTap = null;
+            } else if (lastTap && event.timeStamp - lastTap.timeStamp < 400
+                && Math.hypot(event.clientX - lastTap.clientX, event.clientY - lastTap.clientY) <= 24) {
+                lastTap = null;
+                viewer.close();
+            } else {
+                lastTap = event;
+            }
+        });
     }
 
     function buildPublishedImage(image: ComfySavedImage, label: string, target?: ComfyTarget) {
@@ -197,7 +259,7 @@ const comfyUi = (() => {
         });
         panel.append(remove);
         menu.append(summary, panel);
-        card.append(buildImage(image.dataUrl, label), menu);
+        card.append(buildImage([{ src: image.dataUrl, label }], 0, true), menu);
         return card;
     }
 
@@ -314,6 +376,13 @@ const comfyUi = (() => {
         container.hidden = !primary;
         if (!primary) return;
 
+        const otherImages = attempt.images
+            .map((image, index) => ({ image, index }))
+            .filter(({ index }) => index !== attempt.selected);
+        const gallery = [
+            { src: primary.url, label: '代表画像' },
+            ...otherImages.map(({ image }, index) => ({ src: image.url, label: `候補${index + 1}` })),
+        ];
         const heading = document.createElement('h3');
         heading.textContent = '代表画像';
         const publish = document.createElement('button');
@@ -329,28 +398,28 @@ const comfyUi = (() => {
         const actions = document.createElement('div');
         actions.className = 'comfyui-controls';
         actions.append(publish, download);
-        container.append(heading, buildImage(primary.url, `候補 ${attempt.selected + 1}`), actions);
-        if (attempt.images.length < 2) return;
+        container.append(heading, buildImage(gallery), actions);
+        if (!otherImages.length) return;
 
         const details = document.createElement('details');
         details.open = attempt.open;
         details.addEventListener('toggle', () => { attempt.open = details.open; });
         const summary = document.createElement('summary');
-        summary.textContent = `ほかの候補（${attempt.images.length - 1} 枚）`;
+        summary.textContent = `ほかの候補（${otherImages.length} 枚）`;
         const candidates = document.createElement('div');
         candidates.className = 'comfyui-candidates';
-        attempt.images.forEach((candidate, index) => {
-            if (index === attempt.selected) return;
+        otherImages.forEach(({ index }, candidateIndex) => {
+            const galleryIndex = candidateIndex + 1;
             const item = document.createElement('div');
             const button = document.createElement('button');
             button.type = 'button';
-            button.textContent = `候補 ${index + 1} を代表画像にする`;
+            button.textContent = `${gallery[galleryIndex].label}を代表画像にする`;
             button.addEventListener('click', () => {
                 attempt.selected = index;
                 renderReviewImages(result, attempt, container);
                 container.querySelector<HTMLElement>('.comfyui-review-publish')?.focus({ preventScroll: true });
             });
-            item.append(buildImage(candidate.url, `候補 ${index + 1}`), button);
+            item.append(buildImage(gallery, galleryIndex), button);
             candidates.append(item);
         });
         details.append(summary, candidates);
@@ -805,7 +874,7 @@ const comfyUi = (() => {
     function initialize() {
         const dialog = get<HTMLDialogElement>('comfyui-review-dialog');
         const viewer = get<HTMLDialogElement>('comfyui-image-viewer');
-        const expanded = get('comfyui-image-viewer-image');
+        const expanded = get<HTMLImageElement>('comfyui-image-viewer-image');
         get('comfyui-image-undo-close')?.addEventListener('click', () => setImageUndo(null));
         const restore = get<HTMLButtonElement>('comfyui-image-restore');
         restore?.addEventListener('click', async () => {
@@ -850,7 +919,7 @@ const comfyUi = (() => {
             void runReview(activeReview, feedback?.value.trim());
         });
         get('comfyui-image-viewer-close')?.addEventListener('click', () => viewer?.close());
-        if (expanded) bindImageZoom(expanded, () => viewer?.close());
+        if (viewer && expanded) bindImageViewer(viewer, expanded);
 
         get('comfyui-test-connection')?.addEventListener('click', async () => {
             if (testingConnection) return;

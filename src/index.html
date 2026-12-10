@@ -2414,8 +2414,11 @@
         </section>
     </template>
     <dialog id="comfyui-image-viewer" aria-label="画像を最大化">
-        <button type="button" id="comfyui-image-viewer-close" aria-label="最大化を閉じる">×</button>
-        <img id="comfyui-image-viewer-image" alt="最大化した生成画像">
+        <header class="comfyui-image-viewer-header">
+            <span id="comfyui-image-viewer-caption" role="status"></span>
+            <button type="button" id="comfyui-image-viewer-close" aria-label="最大化を閉じる" autofocus>×</button>
+        </header>
+        <img id="comfyui-image-viewer-image" alt="" draggable="false">
     </dialog>
 
     <dialog id="alertDialog" class="custom-dialog">

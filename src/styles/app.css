@@ -5467,24 +5467,39 @@ font-size: 1.142em !important;
     padding: 0;
     border: 0;
     background: #121212;
+    color: #fff;
+    overflow: hidden;
 }
 #comfyui-image-viewer[open] {
     display: grid;
-    place-items: center;
+    grid-template-rows: auto minmax(0, 1fr);
+}
+.comfyui-image-viewer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: max(0.5rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) 0.5rem max(0.75rem, env(safe-area-inset-left));
 }
 #comfyui-image-viewer img {
     display: block;
-    max-width: 100vw;
-    max-height: 100dvh;
     width: 100%;
     height: 100%;
     object-fit: contain;
     cursor: zoom-out;
-    touch-action: manipulation;
+    touch-action: none;
+    user-select: none;
 }
 #comfyui-image-viewer-close {
-    position: absolute;
-    z-index: 1;
-    top: max(0.5rem, env(safe-area-inset-top));
-    right: max(0.5rem, env(safe-area-inset-right));
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0.35rem;
+    background: #303030;
+    color: inherit;
+    font-size: 1.5rem;
+    cursor: pointer;
 }
